@@ -27,6 +27,6 @@ export const PUT = withCsrf(withErrorHandling(async (request, ctx) => {
     return ok();
   }
   if (!fieldId) return badRequest("fieldId is required.");
-  await saveLeadCustomFieldValues(session, id, { [fieldId]: value ?? "" }, session.id, { context: "lead_form" });
+  await saveLeadCustomFieldValues(session, id, { [fieldId]: value ?? "" }, session.id, { context: "lead_form", skipRequiredCheck: true });
   return ok();
 }));

@@ -236,7 +236,7 @@ export async function updateCustomFieldValueAggregated(session, leadId, fieldKey
     [lead.company_id, fieldKey]
   );
   if (!field) { const e = new Error(`This field isn't set up for this school.`); e.status = 400; throw e; }
-  await saveLeadCustomFieldValues({ ...session, company_id: lead.company_id }, leadId, { [field.id]: value }, actorId);
+  await saveLeadCustomFieldValues({ ...session, company_id: lead.company_id }, leadId, { [field.id]: value }, actorId, { skipRequiredCheck: true });
 }
 
 /**

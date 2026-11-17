@@ -207,16 +207,26 @@ export async function getLeadCustomFieldValues(session, leadId) {
  * `values` = { [customFieldId]: rawValue }. Only fields that are currently
  * active + company-owned are ever written — a stale/foreign/deleted field
  * id in the payload is silently skipped, never trusted. Required fields
- * (per the given context) are validated server-side, not just client-side.
+ * (per the given context) are validated server-side, not just client-side
+ * — but only when the caller actually submits every field's value at once
+ * (Lead Detail/Bulk Edit/Student Intake), since the check has no way to
+ * tell "this field was left blank" apart from "this field isn't part of
+ * this update at all". `skipRequiredCheck` is for the latter: a single
+ * inline-column quick-edit (Predicted Grade, Class, …) only ever sends
+ * the ONE field being changed, so checking every OTHER required field
+ * against that same payload would reject it unconditionally regardless of
+ * what's actually being edited — not this call's job to enforce.
  */
-export async function saveLeadCustomFieldValues(session, leadId, values, actorId, { context = "lead_form" } = {}) {
+export async function saveLeadCustomFieldValues(session, leadId, values, actorId, { context = "lead_form", skipRequiredCheck = false } = {}) {
   await assertLeadVisible(session, leadId);
   const fields = await listLeadCustomFields(session, { activeOnly: true });
   const fieldsById = new Map(fields.map((f) => [String(f.id), f]));
   const requiredColumn = context === "query_form" ? "is_required_on_query_form" : "is_required_on_lead_form";
 
-  const missing = fields.filter((f) => f[requiredColumn] && !String(values?.[f.id] ?? "").trim());
-  if (missing.length) { const e = new Error(`Missing required field(s): ${missing.map((f) => f.label).join(", ")}`); e.status = 400; throw e; }
+  if (!skipRequiredCheck) {
+    const missing = fields.filter((f) => f[requiredColumn] && !String(values?.[f.id] ?? "").trim());
+    if (missing.length) { const e = new Error(`Missing required field(s): ${missing.map((f) => f.label).join(", ")}`); e.status = 400; throw e; }
+  }
 
   const conn = await pool.getConnection();
   try {
