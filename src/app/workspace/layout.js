@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can, isPlatformOperator, isCompanySuspended } from "@/lib/helpers/permissions";
 import { getVisibleNavItems } from "@/lib/helpers/menu";
-import { getVisibleGuideEntries } from "@/lib/helpers/guide";
 import { getCurrentCompany, getSubscriptionDetails } from "@/lib/platform/tenant";
 import { getPlatformSettingsByGroup } from "@/lib/platform/actions/settings";
 import { getSettingsByGroup } from "@/lib/actions/settings";
@@ -18,7 +17,6 @@ import { MobileNavProvider } from "@/components/layout/MobileNavContext";
 import FollowupReminderWatcher from "@/components/notifications/FollowupReminderWatcher";
 import SessionLivenessWatcher from "@/components/shared/SessionLivenessWatcher";
 import RealtimeUpdatesWatcher from "@/components/shared/RealtimeUpdatesWatcher";
-import FeatureGuideWidget from "@/components/workspace/FeatureGuideWidget";
 import OnboardingTour from "@/components/workspace/OnboardingTour";
 import PeekSchoolWatcher from "@/components/workspace/PeekSchoolWatcher";
 import ChildCompanyBanner from "@/components/workspace/ChildCompanyBanner";
@@ -67,9 +65,9 @@ export default async function WorkspaceLayout({ children }) {
   const navSession = isPeeking ? { ...session, company_id: session.home_company_id, is_child_company: false, can_create_child_companies: true } : session;
   const brandingCompanyId = isPeeking ? session.home_company_id : session.company_id;
 
-  const [navItems, baseCompany, platformBranding, extendedBranding, systemSettings, canViewLeads, guideEntries, homeCompany] = await Promise.all([
+  const [navItems, baseCompany, platformBranding, extendedBranding, systemSettings, canViewLeads, homeCompany] = await Promise.all([
     getVisibleNavItems(navSession), getCurrentCompany(brandingCompanyId), getPlatformSettingsByGroup("branding"), getSettingsByGroup({ company_id: brandingCompanyId }, "branding"),
-    getSettingsByGroup(session, "system"), can(session, "leads.view"), getVisibleGuideEntries(navSession),
+    getSettingsByGroup(session, "system"), can(session, "leads.view"),
     session.home_company_id && !isPeeking ? getCurrentCompany(session.home_company_id) : Promise.resolve(null),
   ]);
   const timezone = systemSettings.timezone || "UTC";
@@ -96,7 +94,6 @@ export default async function WorkspaceLayout({ children }) {
               {session.must_change_password ? <div className="max-w-md mx-auto mt-12"><h1 className="text-xl font-semibold text-foreground mb-1">Set a New Password</h1><ChangePasswordForm forced /></div> : <PageTransition>{children}</PageTransition>}
             </main>
           </div>
-          {!session.must_change_password && <FeatureGuideWidget entries={guideEntries} />}
           {!session.must_change_password && <OnboardingTour isChildCompany={session.is_child_company} />}
           <PeekSchoolWatcher isPeeking={isPeeking} />
         </div>
