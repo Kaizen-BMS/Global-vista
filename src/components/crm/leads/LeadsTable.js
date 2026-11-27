@@ -607,9 +607,17 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     },
     {
       key: "stage", label: "Stage", width: 130, sortable: true, render: (l) => <StageBadge stage={l.stage} />,
-      // Schools already have StageTabs as their own dedicated stage
-      // filter — a second one here would be redundant for them.
-      ...(!isChildCompany ? { filter: { active: !!searchParams.get("stage"), render: selectFilterPopover("stage", "Stage", [...stages, ...LEAD_TERMINAL_STAGES].map((s) => ({ value: s, label: s })), "All Stages") } } : {}),
+      // `stages` is always this exact session's own real pipeline — a
+      // school's own custom stages, or (for GVE's combined view) the
+      // representative school's same stages (see page.js) — never the
+      // generic 14-stage CRM default, so the options offered here always
+      // match what a row's Stage badge can actually say. The generic
+      // Lost/Cancelled/Duplicate terminal stages only make sense for a
+      // plain (non-school, non-aggregated) company's own pipeline.
+      filter: {
+        active: !!searchParams.get("stage"),
+        render: selectFilterPopover("stage", "Stage", (isChildCompany || aggregated ? stages : [...stages, ...LEAD_TERMINAL_STAGES]).map((s) => ({ value: s, label: s })), "All Stages"),
+      },
     },
     ...((isChildCompany || aggregated) && classField ? [inlineSelectColumn("class", "Class", classField, 110)] : []),
     ...((isChildCompany || aggregated) && streamField ? [inlineSelectColumn("stream", "Stream", streamField, 140)] : []),

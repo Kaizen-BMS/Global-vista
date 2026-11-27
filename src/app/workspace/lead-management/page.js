@@ -3,7 +3,7 @@ import { Plus, Upload, Download } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/helpers/permissions";
 import { listLeads, listDistinctTags } from "@/lib/modules/crm/actions/leads";
-import { listAggregatedSchoolLeads, getAggregatedLeadsBySource, getAggregatedLeadsByService, getAggregatedDistinctTags, getAggregatedStudentInfoFields } from "@/lib/actions/companySwitch";
+import { listAggregatedSchoolLeads, getAggregatedLeadsBySource, getAggregatedLeadsByService, getAggregatedDistinctTags, getAggregatedStudentInfoFields, getUniformPipelineStages } from "@/lib/actions/companySwitch";
 import { getLeadPipelineStages } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { getLeadsByStage } from "@/lib/modules/crm/actions/dashboard";
 import { listLeadSources, listServices } from "@/lib/actions/leadMeta";
@@ -62,7 +62,16 @@ export default async function LeadManagementPage({ searchParams }) {
           sort: sp?.sort || "created_at", dir: sp?.dir || "DESC",
           page: sp?.page || 1, pageSize: 20,
         }),
-    getLeadPipelineStages(session),
+    // GVE's OWN company has no custom pipeline rows of its own (only
+    // schools do), so getLeadPipelineStages(session) here would silently
+    // fall back to the generic 14-stage CRM default — options that don't
+    // match any real value a combined-view row's Stage can actually hold.
+    // Every school shares the same real stages, so read the Stage
+    // column/filter's options from a representative one instead (same
+    // assumption getAggregatedStudentInfoFields already relies on).
+    isAggregated
+      ? getUniformPipelineStages(session).then((rows) => rows.map((r) => r.name))
+      : getLeadPipelineStages(session),
     isChildCompany ? getLeadsByStage(session) : [],
     // For GVE's combined view, Source/Service options are distinct NAMES
     // aggregated across every school (each school has its own separate
