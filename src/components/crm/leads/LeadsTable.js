@@ -583,28 +583,57 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
       )}
 
       {selected.length > 0 && (canBulkAssign || canBulkUpdate || canClaim || canManageNotes) && (
-        <div className="flex items-center gap-3 mb-3 px-4 py-2 bg-indigo-500/10 border border-indigo-500/30 rounded-lg text-sm flex-wrap">
-          <span className="text-indigo-300 shrink-0">
+        <div className="flex items-center gap-2 mb-3 px-4 py-2.5 bg-indigo-500/10 border border-indigo-500/30 rounded-lg text-sm flex-wrap">
+          <span className="text-indigo-300 font-medium shrink-0 mr-1">
             {selectAllMatching ? `All ${selectedCount} ${selectedCount === 1 ? terms.singularLower : terms.pluralLower} selected` : `${selectedCount} selected`}
           </span>
           {canBulkUpdate && (<>
-            <button disabled={bulkBusy} onClick={() => bulkSetStatus("Hold")} className="text-foreground hover:text-foreground cursor-pointer disabled:opacity-60">Hold</button>
-            <button disabled={bulkBusy} onClick={() => bulkSetStatus("Denied")} className="text-foreground hover:text-foreground cursor-pointer disabled:opacity-60">Deny</button>
+            <button disabled={bulkBusy} onClick={() => bulkSetStatus("Hold")} className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-muted hover:bg-muted/70 text-foreground cursor-pointer disabled:opacity-50 transition">Hold</button>
+            <button disabled={bulkBusy} onClick={() => bulkSetStatus("Denied")} className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-red-500/10 hover:bg-red-500/20 text-red-400 cursor-pointer disabled:opacity-50 transition">Deny</button>
           </>)}
           {selected.some((id) => {
             const l = leads.find((x) => x.id === id);
             return l && l.assigned_to && (l.assigned_to === currentUserId || canBulkAssign);
           }) && (
-            <button disabled={bulkBusy} onClick={bulkRelease} className="flex items-center gap-1 text-muted-foreground hover:text-red-400 cursor-pointer disabled:opacity-60">
+            <button disabled={bulkBusy} onClick={bulkRelease} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-red-500/10 hover:bg-red-500/20 text-red-400 cursor-pointer disabled:opacity-50 transition">
               <UserMinus className="h-3.5 w-3.5" /> Release Selected
             </button>
           )}
+          {canManageNotes && (<>
+            <button disabled={bulkBusy} onClick={() => setShowNoteModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-muted hover:bg-indigo-500/10 text-foreground hover:text-indigo-400 cursor-pointer disabled:opacity-50 transition">Add Note</button>
+            {/* Bulk email isn't wired up cross-company yet — hidden for
+                the combined view rather than shipping something that
+                would silently skip every row outside GVE's own. */}
+            {!aggregated && (
+              <button disabled={bulkBusy} onClick={() => setShowEmailModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 cursor-pointer disabled:opacity-50 transition">
+                <Send className="h-3.5 w-3.5" /> Send Email
+              </button>
+            )}
+          </>)}
+          {isChildCompany && canBulkUpdate && (<>
+            <button disabled={bulkBusy} onClick={bulkStageComplete} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 cursor-pointer disabled:opacity-50 transition">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Mark Complete
+            </button>
+            {selectionCanMove(nextStageFor) && (
+              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("next")} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 cursor-pointer disabled:opacity-50 transition">
+                <ArrowRightCircle className="h-3.5 w-3.5" /> Move to Next Stage
+              </button>
+            )}
+            {selectionCanMove(prevStageFor) && (
+              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("prev")} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-50 transition">
+                <ArrowLeftCircle className="h-3.5 w-3.5" /> Move Back
+              </button>
+            )}
+            <button disabled={bulkBusy} onClick={() => setShowBulkEditModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 cursor-pointer disabled:opacity-50 transition">
+              <PencilLine className="h-3.5 w-3.5" /> Bulk Edit
+            </button>
+          </>)}
           {/* Assigning across companies doesn't mean anything — the
               assignable-users list here is only ever GVE's own employees,
               never a school's — so this stays hidden for the combined
               view. */}
           {canBulkAssign && !aggregated && (
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex items-center gap-2">
               <select
                 value={bulkAssignee}
                 onChange={(e) => setBulkAssignee(e.target.value)}
@@ -622,36 +651,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
               </button>
             </div>
           )}
-          {canManageNotes && (<>
-            <button disabled={bulkBusy} onClick={() => setShowNoteModal(true)} className="text-foreground hover:text-indigo-400 cursor-pointer disabled:opacity-60">Add Note</button>
-            {/* Bulk email isn't wired up cross-company yet — hidden for
-                the combined view rather than shipping something that
-                would silently skip every row outside GVE's own. */}
-            {!aggregated && (
-              <button disabled={bulkBusy} onClick={() => setShowEmailModal(true)} className="flex items-center gap-1 text-foreground hover:text-indigo-400 cursor-pointer disabled:opacity-60">
-                <Send className="h-3.5 w-3.5" /> Send Email
-              </button>
-            )}
-          </>)}
-          {isChildCompany && canBulkUpdate && (<>
-            <button disabled={bulkBusy} onClick={bulkStageComplete} className="flex items-center gap-1 text-amber-400 hover:text-amber-300 cursor-pointer disabled:opacity-60">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Mark Complete
-            </button>
-            {selectionCanMove(nextStageFor) && (
-              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("next")} className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 cursor-pointer disabled:opacity-60">
-                <ArrowRightCircle className="h-3.5 w-3.5" /> Move to Next Stage
-              </button>
-            )}
-            {selectionCanMove(prevStageFor) && (
-              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("prev")} className="flex items-center gap-1 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-60">
-                <ArrowLeftCircle className="h-3.5 w-3.5" /> Move Back
-              </button>
-            )}
-            <button disabled={bulkBusy} onClick={() => setShowBulkEditModal(true)} className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 cursor-pointer disabled:opacity-60">
-              <PencilLine className="h-3.5 w-3.5" /> Bulk Edit
-            </button>
-          </>)}
-          <button onClick={clearSelection} className="text-muted-foreground hover:text-foreground text-xs cursor-pointer shrink-0">Clear</button>
+          <button onClick={clearSelection} className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition ml-auto shrink-0">Clear</button>
         </div>
       )}
 
