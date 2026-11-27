@@ -234,6 +234,21 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     } catch (err) { toast.error(err.message); }
   }
 
+  // Whether at least one selected lead can actually move in that
+  // direction — "Move to Next Stage"/"Move Back" used to always show up
+  // for any selection, even a single lead already on the last/first
+  // stage, which could only ever end in a guaranteed "could not be
+  // moved" error. Unknown (an id beyond the current page, under "Select
+  // all N matching") counts as "can move" so that rarer path keeps its
+  // existing, already-graceful partial-failure reporting instead of
+  // being hidden on a guess.
+  function selectionCanMove(stageForFn) {
+    if (selectAllMatching) return true;
+    return selected.some((id) => {
+      const l = leads.find((x) => x.id === id);
+      return !l || !!stageForFn(l.stage);
+    });
+  }
   function toggleSelect(id) { setSelectAllMatching(false); setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])); }
   function toggleAll() { setSelectAllMatching(false); setSelected(selected.length === leads.length ? [] : leads.map((l) => l.id)); }
 
@@ -622,12 +637,16 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
             <button disabled={bulkBusy} onClick={bulkStageComplete} className="flex items-center gap-1 text-amber-400 hover:text-amber-300 cursor-pointer disabled:opacity-60">
               <CheckCircle2 className="h-3.5 w-3.5" /> Mark Complete
             </button>
-            <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("next")} className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 cursor-pointer disabled:opacity-60">
-              <ArrowRightCircle className="h-3.5 w-3.5" /> Move to Next Stage
-            </button>
-            <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("prev")} className="flex items-center gap-1 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-60">
-              <ArrowLeftCircle className="h-3.5 w-3.5" /> Move Back
-            </button>
+            {selectionCanMove(nextStageFor) && (
+              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("next")} className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 cursor-pointer disabled:opacity-60">
+                <ArrowRightCircle className="h-3.5 w-3.5" /> Move to Next Stage
+              </button>
+            )}
+            {selectionCanMove(prevStageFor) && (
+              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("prev")} className="flex items-center gap-1 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-60">
+                <ArrowLeftCircle className="h-3.5 w-3.5" /> Move Back
+              </button>
+            )}
             <button disabled={bulkBusy} onClick={() => setShowBulkEditModal(true)} className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 cursor-pointer disabled:opacity-60">
               <PencilLine className="h-3.5 w-3.5" /> Bulk Edit
             </button>
