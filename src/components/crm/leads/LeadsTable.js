@@ -619,6 +619,45 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         render: selectFilterPopover("stage", "Stage", (isChildCompany || aggregated ? stages : [...stages, ...LEAD_TERMINAL_STAGES]).map((s) => ({ value: s, label: s })), "All Stages"),
       },
     },
+    ...(isChildCompany ? [{
+      key: "stage_status", label: "Stage Status", width: 190,
+      render: (l) => {
+        const completed = !!l.stage_completed_at;
+        const next = nextStageFor(l.stage);
+        const prev = prevStageFor(l.stage);
+        const busy = stageBusyId === l.id;
+        const backBtn = prev && (
+          <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "prev", label: "Move Back" }); }} disabled={busy} title={`Move back to ${prev}`} className="flex items-center justify-center h-6 w-6 rounded-md bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer transition disabled:opacity-60 shrink-0">
+            <ArrowLeftCircle className="h-3.5 w-3.5" />
+          </button>
+        );
+        if (!completed) {
+          return (
+            <span className="flex items-center gap-1.5">
+              {backBtn}
+              <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "complete", label: "Mark Complete" }); }} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 cursor-pointer transition disabled:opacity-60">
+                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} Mark Complete
+              </button>
+            </span>
+          );
+        }
+        const undoBtn = (
+          <button onClick={(e) => { e.stopPropagation(); uncompleteStage(l.id); }} disabled={busy} title="Undo — back to in-progress on this stage" className="flex items-center justify-center h-6 w-6 rounded-md bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer transition disabled:opacity-60 shrink-0">
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+        );
+        if (!next) return <span className="flex items-center gap-1.5">{backBtn}<span className="flex items-center gap-1 text-emerald-400 text-xs"><CheckCircle2 className="h-3 w-3" /> Completed</span>{undoBtn}</span>;
+        return (
+          <span className="flex items-center gap-1.5">
+            {backBtn}
+            <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "next", label: `Move to ${next}` }); }} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 cursor-pointer transition disabled:opacity-60">
+              {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowRightCircle className="h-3 w-3" />} Move to {next}
+            </button>
+            {undoBtn}
+          </span>
+        );
+      },
+    }] : []),
     ...((isChildCompany || aggregated) && classField ? [inlineSelectColumn("class", "Class", classField, 110)] : []),
     ...((isChildCompany || aggregated) && streamField ? [inlineSelectColumn("stream", "Stream", streamField, 140)] : []),
     ...((isChildCompany || aggregated) && predictedGradeField ? [inlineSelectColumn("predicted_grade", "Predicted Grade", predictedGradeField, 170)] : []),
@@ -669,45 +708,6 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
       key: "next_follow_up", label: "Next Follow-up", width: 140, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{formatDate(l.next_follow_up)}</span>,
       filter: { active: !!(searchParams.get("followupFrom") || searchParams.get("followupTo")), render: dateRangeFilterPopover("followupFrom", "followupTo", "Follow-up") },
     },
-    ...(isChildCompany ? [{
-      key: "stage_status", label: "Stage Status", width: 190,
-      render: (l) => {
-        const completed = !!l.stage_completed_at;
-        const next = nextStageFor(l.stage);
-        const prev = prevStageFor(l.stage);
-        const busy = stageBusyId === l.id;
-        const backBtn = prev && (
-          <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "prev", label: "Move Back" }); }} disabled={busy} title={`Move back to ${prev}`} className="flex items-center justify-center h-6 w-6 rounded-md bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer transition disabled:opacity-60 shrink-0">
-            <ArrowLeftCircle className="h-3.5 w-3.5" />
-          </button>
-        );
-        if (!completed) {
-          return (
-            <span className="flex items-center gap-1.5">
-              {backBtn}
-              <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "complete", label: "Mark Complete" }); }} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 cursor-pointer transition disabled:opacity-60">
-                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} Mark Complete
-              </button>
-            </span>
-          );
-        }
-        const undoBtn = (
-          <button onClick={(e) => { e.stopPropagation(); uncompleteStage(l.id); }} disabled={busy} title="Undo — back to in-progress on this stage" className="flex items-center justify-center h-6 w-6 rounded-md bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer transition disabled:opacity-60 shrink-0">
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-        );
-        if (!next) return <span className="flex items-center gap-1.5">{backBtn}<span className="flex items-center gap-1 text-emerald-400 text-xs"><CheckCircle2 className="h-3 w-3" /> Completed</span>{undoBtn}</span>;
-        return (
-          <span className="flex items-center gap-1.5">
-            {backBtn}
-            <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "next", label: `Move to ${next}` }); }} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 cursor-pointer transition disabled:opacity-60">
-              {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowRightCircle className="h-3 w-3" />} Move to {next}
-            </button>
-            {undoBtn}
-          </span>
-        );
-      },
-    }] : []),
     ...(isChildCompany ? [] : [{
       key: "priority", label: "Priority", width: 110, sortable: true, render: (l) => <PriorityBadge priority={l.priority} />,
       filter: { active: !!searchParams.get("priority"), render: selectFilterPopover("priority", "Priority", LEAD_PRIORITIES.map((p) => ({ value: p, label: p })), "All Priorities") },
