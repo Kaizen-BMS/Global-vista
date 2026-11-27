@@ -28,7 +28,8 @@ export const USER_GUIDE_EN = [
         id: "stage-tabs",
         title: "Understanding the Stage Tabs",
         body: [
-          "At the top of the Students list, you'll see tabs: All Students, Group Workshop 1, Micro Group Session, Group Workshop 2, 1 to 1 Session, and more.",
+          "At the top of the Students list, you'll see tabs: All Students, New Lead, Group Workshop 1, Micro Group Session, Group Workshop 2, 1 to 1 Session, and more.",
+          "Every new student starts on \"New Lead\" — before they've attended anything yet.",
           "Each tab shows how many students are currently at that stage — click a tab to see only those students.",
           "Click \"+ Add Stage\" if your school needs an extra stage that isn't listed yet.",
         ],
@@ -40,6 +41,7 @@ export const USER_GUIDE_EN = [
           "When a student finishes a stage (e.g. attends Group Workshop 1), find them in the list and click \"Mark Complete\".",
           "Once marked complete, a new button appears: \"Move to [next stage]\". Click it when you're ready to move them forward.",
           "This keeps a clear two-step record: first you confirm they finished, then you decide when to advance them — nothing moves automatically.",
+          "Clicked \"Mark Complete\" by mistake? A small undo icon right next to it puts that student back to in-progress on the same stage — it's never a stage change, just undoing the complete mark.",
         ],
       },
       {
@@ -55,7 +57,17 @@ export const USER_GUIDE_EN = [
         title: "Searching for a Student",
         body: [
           "Use the search box above the list — you can search by the student's name, phone number, registration number, or parent's name.",
-          "Filters for Priority, Source, and Service have been removed since schools don't need them — the search box and stage tabs are usually enough.",
+          "Looking for everyone matching one specific field instead (a Source, a Tag, an Assigned counsellor)? Use that column's own filter icon — see \"Sorting & Filtering Any Column\" below, it's usually faster than typing a search.",
+        ],
+      },
+      {
+        id: "sorting-filtering",
+        title: "Sorting & Filtering Any Column",
+        body: [
+          "Click any column's name to sort the whole list by it — click again to reverse the order. A small arrow icon next to the name shows whether it's currently doing the sorting.",
+          "Columns like Source, Service, Assigned, Country, Tags, Stage, Created, and Next Follow-up each have their own small filter icon next to their name — click it to narrow the list down to just that value, the same way you'd filter a column in Excel.",
+          "A filter stays active until you clear it yourself — picking \"All …\" again, or using Clear on a date range. Opening a different column's filter, or just clicking elsewhere to close one, never removes what you already set.",
+          "Class, Stream, Predicted Grade, Previous Year %, Academic Year, and District are now their own columns too — the dropdown ones (Class, Stream, Predicted Grade, Academic Year, District) can be changed right there in the table, with no need to open the student's full profile.",
         ],
       },
       {
@@ -85,7 +97,8 @@ export const USER_GUIDE_EN = [
         title: "Bulk Actions for Multiple Students",
         body: [
           "Tick the checkbox next to several students in the list to select them together.",
-          "Use \"Mark Complete\" or \"Move to Next Stage\" to update all of them at once.",
+          "Use \"Mark Complete\" or \"Move to Next Stage\" to update all of them at once — if any of them were already on the last stage (or already complete), those two buttons simply won't show up for that selection.",
+          "Selected the wrong students for \"Mark Complete\"? Use \"Mark Incomplete\" right next to it to put them back to in-progress on their current stage.",
           "Use \"Bulk Edit\" to open a table where you can set a different note, follow-up, stream, or stage for each selected student in one go, then save all of them together.",
         ],
       },
@@ -175,6 +188,15 @@ export const GVE_GUIDE_EN = [
         body: [
           "Settings → Schools lists every school in your network, with its own lead and employee counts.",
           "From there you can switch into a specific school's own workspace to manage it directly, or create a new school if you're allowed to.",
+        ],
+      },
+      {
+        id: "pipeline-stages",
+        title: "Managing the Shared Pipeline Stages",
+        body: [
+          "Settings → Schools also has a \"Pipeline Stages\" section — every school shares the exact same set of stages (New Lead, Group Workshop 1, Micro Group Session, Group Workshop 2, 1 to 1 Session), so you manage them here as ONE list instead of school by school.",
+          "Click \"Rename\" on any stage to rename it across every school at once — every student currently on that stage is moved to the new name automatically, nothing is left behind.",
+          "Use \"Add a first stage\" if you ever need a brand-new stage ahead of everything else — it's added to every school the same way.",
         ],
       },
     ],
