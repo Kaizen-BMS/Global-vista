@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { Eye, Phone, Mail, Contact2, UserPlus, UserMinus, Loader2, CheckCircle2, ArrowRightCircle, ArrowLeftCircle, StickyNote, PencilLine, Send, Building2 } from "lucide-react";
+import { Eye, Phone, Mail, Contact2, UserPlus, UserMinus, Loader2, CheckCircle2, ArrowRightCircle, ArrowLeftCircle, StickyNote, PencilLine, Send, Building2, Undo2 } from "lucide-react";
 import StageBadge from "@/components/crm/badges/StageBadge";
 import PriorityBadge from "@/components/crm/badges/PriorityBadge";
 import EmptyState from "@/components/shared/EmptyState";
@@ -131,6 +131,18 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     } catch { toast.error("Failed to mark complete."); } finally { setStageBusyId(null); }
   }
 
+  // Undoes an accidental Mark Complete — back to In-Progress on the SAME
+  // stage, never a stage change on its own.
+  async function uncompleteStage(id) {
+    setStageBusyId(id);
+    try {
+      const res = await apiFetch(`/api/leads/${id}/stage-uncomplete`, { method: "POST" });
+      if (!res.ok) throw new Error();
+      toast.success("Marked back to in-progress.");
+      router.refresh();
+    } catch { toast.error("Failed to undo."); } finally { setStageBusyId(null); }
+  }
+
   async function moveStageNext(id, note = "") {
     setStageBusyId(id);
     try {
@@ -174,6 +186,20 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         toast.success(`${count} marked complete.`);
         router.refresh();
       } catch { toast.error("Bulk mark complete failed."); }
+    });
+  }
+
+  async function bulkUncompleteStage() {
+    const ids = await resolveBulkIds();
+    const count = ids.length;
+    clearSelection();
+    runBulkWithUndo(`Marking ${count} back to in-progress…`, async () => {
+      try {
+        const res = await apiFetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bulkAction: "stageUncomplete", ids }) });
+        if (!res.ok) throw new Error();
+        toast.success(`${count} marked back to in-progress.`);
+        router.refresh();
+      } catch { toast.error("Bulk undo failed."); }
     });
   }
 
@@ -549,13 +575,19 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
             </span>
           );
         }
-        if (!next) return <span className="flex items-center gap-1.5">{backBtn}<span className="flex items-center gap-1 text-emerald-400 text-xs"><CheckCircle2 className="h-3 w-3" /> Completed</span></span>;
+        const undoBtn = (
+          <button onClick={(e) => { e.stopPropagation(); uncompleteStage(l.id); }} disabled={busy} title="Undo — back to in-progress on this stage" className="flex items-center justify-center h-6 w-6 rounded-md bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer transition disabled:opacity-60 shrink-0">
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+        );
+        if (!next) return <span className="flex items-center gap-1.5">{backBtn}<span className="flex items-center gap-1 text-emerald-400 text-xs"><CheckCircle2 className="h-3 w-3" /> Completed</span>{undoBtn}</span>;
         return (
           <span className="flex items-center gap-1.5">
             {backBtn}
             <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "next", label: `Move to ${next}` }); }} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 cursor-pointer transition disabled:opacity-60">
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowRightCircle className="h-3 w-3" />} Move to {next}
             </button>
+            {undoBtn}
           </span>
         );
       },
@@ -613,6 +645,9 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
           {isChildCompany && canBulkUpdate && (<>
             <button disabled={bulkBusy} onClick={bulkStageComplete} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 cursor-pointer disabled:opacity-50 transition">
               <CheckCircle2 className="h-3.5 w-3.5" /> Mark Complete
+            </button>
+            <button disabled={bulkBusy} onClick={bulkUncompleteStage} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-50 transition">
+              <Undo2 className="h-3.5 w-3.5" /> Mark Incomplete
             </button>
             <button
               disabled={bulkBusy || !selectionCanMove(nextStageFor)}

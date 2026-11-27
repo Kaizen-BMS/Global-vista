@@ -29,7 +29,7 @@ export default async function SchoolsSettingsPage() {
 
       <div className="space-y-6">
         <SchoolsOverview schools={schools} totals={totals} />
-        <PipelineStagesManager schools={schools} />
+        <PipelineStagesManager />
         <CreateSchoolForm />
       </div>
     </div>

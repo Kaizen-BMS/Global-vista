@@ -6,7 +6,7 @@ import { canViewAllRecords } from "@/lib/modules/crm/rls";
 import { paginate } from "@/lib/helpers/db";
 import { claimLead, releaseLead, buildInlineCustomFieldSql, resolveSortColumn } from "@/lib/modules/crm/actions/leads";
 import { listLeadCustomFields, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
-import { listLeadPipelineStagesDetailed, renameLeadPipelineStage } from "@/lib/modules/crm/actions/leadPipelineStages";
+import { listLeadPipelineStagesDetailed, renameLeadPipelineStage, addLeadPipelineStageAtStart } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
 
 // The permanent super-admin account can always switch (unchanged default);
@@ -259,6 +259,60 @@ export async function renamePipelineStageAggregated(session, schoolId, stageId, 
   const id = Number(schoolId);
   if (!allowedIds.includes(id)) { const e = new Error("Not one of your schools."); e.status = 403; throw e; }
   await renameLeadPipelineStage({ ...session, company_id: id, is_child_company: true }, stageId, name, actorId);
+}
+
+/**
+ * Every school is provisioned with the identical pipeline stage set
+ * (Group Workshop 1, …) and GVE manages them as one shared pipeline, not
+ * school-by-school — this reads the representative first school's own
+ * list (same "they're all identical" assumption getAggregatedStudentInfoFields
+ * already relies on for Student Information fields) to render GVE's
+ * Settings > Schools pipeline manager.
+ */
+export async function getUniformPipelineStages(session) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const children = await listChildCompaniesData(session.company_id);
+  if (!children.length) return [];
+  return listLeadPipelineStagesDetailed({ company_id: children[0].id });
+}
+
+/**
+ * Renames the stage named `oldName` to `newName` in EVERY school at once
+ * — one rename action from GVE's own settings instead of repeating it
+ * per school. A school that doesn't have a stage by that exact name
+ * (already renamed, or has otherwise diverged) is reported as an error
+ * for that school rather than silently skipped, but never blocks the
+ * rest from succeeding.
+ */
+export async function renamePipelineStageForAllSchools(session, oldName, newName, actorId) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const children = await listChildCompaniesData(session.company_id);
+  const errors = [];
+  for (const child of children) {
+    try {
+      const [[stage]] = await pool.query(`SELECT id FROM lead_pipeline_stages WHERE company_id=? AND name=? AND is_deleted=0`, [child.id, oldName]);
+      if (!stage) { errors.push({ companyId: child.id, name: child.name, message: `No stage named "${oldName}".` }); continue; }
+      await renameLeadPipelineStage({ ...session, company_id: child.id, is_child_company: true }, stage.id, newName, actorId);
+    } catch (err) { errors.push({ companyId: child.id, name: child.name, message: err.message }); }
+  }
+  return { errors };
+}
+
+/** Adds a new first stage (see addLeadPipelineStageAtStart's own comment)
+ * to EVERY school at once — e.g. a genuine "New Lead" intake stage ahead
+ * of a workshop-based pipeline that otherwise has nowhere for a
+ * brand-new, not-yet-contacted student to sit. Same per-school
+ * error-collection shape as the rename above — a school that already has
+ * a stage by that name is reported, not fatal to the rest. */
+export async function addPipelineStageAtStartForAllSchools(session, name, actorId) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const children = await listChildCompaniesData(session.company_id);
+  const errors = [];
+  for (const child of children) {
+    try { await addLeadPipelineStageAtStart({ ...session, company_id: child.id, is_child_company: true }, name, actorId); }
+    catch (err) { errors.push({ companyId: child.id, name: child.name, message: err.message }); }
+  }
+  return { errors };
 }
 
 /**

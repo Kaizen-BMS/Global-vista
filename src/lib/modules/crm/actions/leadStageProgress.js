@@ -31,6 +31,18 @@ export async function markStageComplete(session, leadId, actorId) {
   await logActivity({ userId: actorId, module: "leads", action: "stage_mark_complete", entityType: "lead", entityId: leadId, companyId: session.company_id, description: `Lead #${leadId} marked complete for its current stage` });
 }
 
+/** Undoes an accidental "Mark Complete" click — back to In-Progress on
+ * the SAME stage (never moves it), the same way `updateLeadStage` already
+ * clears this on every real stage change. */
+export async function uncompleteStage(session, leadId, actorId) {
+  assertSchoolFeature(session);
+  await pool.query(
+    `UPDATE leads SET stage_completed_at = NULL, updated_by = ? WHERE id = ? AND company_id = ? AND ${NOT_DELETED}`,
+    [actorId, leadId, session.company_id]
+  );
+  await logActivity({ userId: actorId, module: "leads", action: "stage_mark_incomplete", entityType: "lead", entityId: leadId, companyId: session.company_id, description: `Lead #${leadId} marked back to in-progress on its current stage` });
+}
+
 export async function moveToNextStage(session, leadId, actorId) {
   assertSchoolFeature(session);
   const [[lead]] = await pool.query(`SELECT stage FROM leads WHERE id = ? AND company_id = ? AND ${NOT_DELETED}`, [leadId, session.company_id]);
@@ -80,6 +92,11 @@ export async function bulkMoveToPreviousStage(session, ids, actorId, note = "") 
 export async function bulkMarkStageComplete(session, ids, actorId) {
   if (!ids?.length) return;
   for (const id of ids) await markStageComplete(session, id, actorId);
+}
+
+export async function bulkUncompleteStage(session, ids, actorId) {
+  if (!ids?.length) return;
+  for (const id of ids) await uncompleteStage(session, id, actorId);
 }
 
 export async function bulkMoveToNextStage(session, ids, actorId, note = "") {
