@@ -5,6 +5,7 @@ import ForbiddenState from "@/components/shared/ForbiddenState";
 import SettingsTabs from "@/components/shared/SettingsTabs";
 import CreateSchoolForm from "@/components/settings/CreateSchoolForm";
 import SchoolsOverview from "@/components/settings/SchoolsOverview";
+import PipelineStagesManager from "@/components/settings/PipelineStagesManager";
 
 // Only reachable when the Platform Operator has explicitly granted this
 // company can_create_child_companies (see CanCreateChildrenToggle on the
@@ -28,6 +29,7 @@ export default async function SchoolsSettingsPage() {
 
       <div className="space-y-6">
         <SchoolsOverview schools={schools} totals={totals} />
+        <PipelineStagesManager schools={schools} />
         <CreateSchoolForm />
       </div>
     </div>

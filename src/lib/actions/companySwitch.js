@@ -6,6 +6,7 @@ import { canViewAllRecords } from "@/lib/modules/crm/rls";
 import { paginate } from "@/lib/helpers/db";
 import { claimLead, releaseLead, buildInlineCustomFieldSql, resolveSortColumn } from "@/lib/modules/crm/actions/leads";
 import { listLeadCustomFields, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
+import { listLeadPipelineStagesDetailed, renameLeadPipelineStage } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
 
 // The permanent super-admin account can always switch (unchanged default);
@@ -237,6 +238,27 @@ export async function updateCustomFieldValueAggregated(session, leadId, fieldKey
   );
   if (!field) { const e = new Error(`This field isn't set up for this school.`); e.status = 400; throw e; }
   await saveLeadCustomFieldValues({ ...session, company_id: lead.company_id }, leadId, { [field.id]: value }, actorId, { skipRequiredCheck: true });
+}
+
+/** The Settings > Schools counterpart to a school's own Kanban/Stage Tabs
+ * pipeline — lets GVE view and rename a SPECIFIC school's stages without
+ * switching into it, the same "resolve the target school, impersonate
+ * just its company_id" shape as updateCustomFieldValueAggregated above.
+ * `is_child_company: true` is added to the impersonated session because
+ * renameLeadPipelineStage itself gates on it (a school-only feature),
+ * same guard addLeadPipelineStage already has. */
+export async function getAggregatedPipelineStages(session, schoolId) {
+  const allowedIds = await aggregatedCompanyIds(session);
+  const id = Number(schoolId);
+  if (!allowedIds.includes(id)) { const e = new Error("Not one of your schools."); e.status = 403; throw e; }
+  return listLeadPipelineStagesDetailed({ company_id: id });
+}
+
+export async function renamePipelineStageAggregated(session, schoolId, stageId, name, actorId) {
+  const allowedIds = await aggregatedCompanyIds(session);
+  const id = Number(schoolId);
+  if (!allowedIds.includes(id)) { const e = new Error("Not one of your schools."); e.status = 403; throw e; }
+  await renameLeadPipelineStage({ ...session, company_id: id, is_child_company: true }, stageId, name, actorId);
 }
 
 /**

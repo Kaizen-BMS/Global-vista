@@ -18,6 +18,73 @@ export async function getLeadPipelineStages(session) {
   return rows.map((r) => r.name);
 }
 
+/** Same rows as getLeadPipelineStages, but with each stage's own id —
+ * needed to target a specific stage for a rename (two stages can't share
+ * a name within a company, but a rename still has to address one by id,
+ * not by its about-to-change name). Only the Settings UI that lets GVE
+ * rename a school's stages needs this; every other caller still uses the
+ * plain name list above. */
+export async function listLeadPipelineStagesDetailed(session) {
+  const [rows] = await pool.query(
+    `SELECT id, name FROM lead_pipeline_stages WHERE company_id=? AND is_deleted=0 AND status='active' ORDER BY display_order ASC, id ASC`,
+    [session.company_id]
+  );
+  return rows;
+}
+
+/**
+ * Renames one of this company's own pipeline stages. Every lead
+ * currently sitting on the OLD name is cascaded to the new one in the
+ * same transaction — leads.stage stores the stage's NAME, not its id, so
+ * a rename that didn't cascade would silently strand every lead already
+ * on that stage: it would stop matching any stage tab/Kanban column
+ * without actually moving anywhere.
+ */
+export async function renameLeadPipelineStage(session, stageId, name, actorId) {
+  if (!session.is_child_company) {
+    const e = new Error("Custom pipeline stages are only available to sub-companies.");
+    e.status = 403;
+    throw e;
+  }
+  const trimmed = String(name || "").trim();
+  if (!trimmed) {
+    const e = new Error("Stage name is required.");
+    e.status = 400;
+    throw e;
+  }
+
+  const [[stage]] = await pool.query(
+    `SELECT id, name FROM lead_pipeline_stages WHERE id=? AND company_id=? AND is_deleted=0 LIMIT 1`,
+    [stageId, session.company_id]
+  );
+  if (!stage) {
+    const e = new Error("Stage not found.");
+    e.status = 404;
+    throw e;
+  }
+  if (stage.name === trimmed) return;
+
+  const [[dupe]] = await pool.query(
+    `SELECT id FROM lead_pipeline_stages WHERE company_id=? AND name=? AND is_deleted=0 AND id != ?`,
+    [session.company_id, trimmed, stageId]
+  );
+  if (dupe) {
+    const e = new Error(`A stage named "${trimmed}" already exists.`);
+    e.status = 400;
+    throw e;
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query(`UPDATE lead_pipeline_stages SET name=?, updated_by=? WHERE id=? AND company_id=?`, [trimmed, actorId, stageId, session.company_id]);
+    await conn.query(`UPDATE leads SET stage=? WHERE company_id=? AND stage=? AND is_deleted=0`, [trimmed, session.company_id, stage.name]);
+    await conn.commit();
+  } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
+
+  await logActivity({ userId: actorId, module: "leads", action: "pipeline_stage_rename", entityType: "lead_pipeline_stage", entityId: stageId, companyId: session.company_id, description: `Renamed pipeline stage "${stage.name}" to "${trimmed}"` });
+}
+
 /**
  * The live "Add+" affordance on a school's Kanban board. Gated here too
  * (not just hidden in the UI) since a non-child company has no use for a
