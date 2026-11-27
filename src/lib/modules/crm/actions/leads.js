@@ -7,6 +7,7 @@ import { getVisibleLeadFilter } from "@/lib/modules/crm/rls";
 import { generateLeadNumber } from "@/lib/modules/crm/leadNumber";
 import { generateStudentCode } from "@/lib/modules/crm/studentCode";
 import { listLeadCustomFields } from "@/lib/modules/crm/actions/leadCustomFields";
+import { getLeadPipelineStages } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { enforceLeadLimit } from "@/lib/platform/tenant";
 
 // The custom fields shown as actual columns on the Students list itself
@@ -433,6 +434,15 @@ export async function createLead(session, data, createdBy) {
   const duplicate = await findDuplicateLead(session.company_id, { name: data.name, phone: data.phone, email: data.email });
   const leadNumber = await generateLeadNumber();
   const studentCode = session.is_child_company ? await generateStudentCode(session.company_id) : null;
+  // A school with its own custom pipeline (Group Workshop 1, …) must start
+  // a new student on ITS first stage, not the hardcoded literal "New
+  // Lead" — that string isn't one of its configured stages at all, so a
+  // student created there could never appear on a stage tab/Kanban column
+  // or be moved via Move to Next/Previous Stage. getLeadPipelineStages
+  // already falls back to LEAD_STAGES (whose own first entry IS "New
+  // Lead") for every company without a custom pipeline, so this is a
+  // strict improvement with no behavior change for anyone else.
+  const [initialStage] = await getLeadPipelineStages(session);
 
   const [result] = await pool.query(
     `INSERT INTO leads (
@@ -453,7 +463,7 @@ export async function createLead(session, data, createdBy) {
       data.preferredCountry || null, data.preferredUniversity || null, data.preferredIntake || null,
       data.budget || null, data.passportStatus || null,
       data.leadSourceId, data.campaign || null, data.serviceId, data.assignedTeam || null,
-      "New Lead", data.priority || "Medium", data.tags || null,
+      initialStage, data.priority || "Medium", data.tags || null,
       "New", duplicate ? 1 : 0, duplicate ? duplicate.id : null,
       data.remarks || null, data.notes || null, createdBy, createdBy,
     ]

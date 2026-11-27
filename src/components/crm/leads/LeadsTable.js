@@ -614,16 +614,22 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
             <button disabled={bulkBusy} onClick={bulkStageComplete} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 cursor-pointer disabled:opacity-50 transition">
               <CheckCircle2 className="h-3.5 w-3.5" /> Mark Complete
             </button>
-            {selectionCanMove(nextStageFor) && (
-              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("next")} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 cursor-pointer disabled:opacity-50 transition">
-                <ArrowRightCircle className="h-3.5 w-3.5" /> Move to Next Stage
-              </button>
-            )}
-            {selectionCanMove(prevStageFor) && (
-              <button disabled={bulkBusy} onClick={() => setBulkStageNoteKind("prev")} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-50 transition">
-                <ArrowLeftCircle className="h-3.5 w-3.5" /> Move Back
-              </button>
-            )}
+            <button
+              disabled={bulkBusy || !selectionCanMove(nextStageFor)}
+              onClick={() => setBulkStageNoteKind("next")}
+              title={selectionCanMove(nextStageFor) ? undefined : "Everyone selected is already on the last stage — there's nowhere further to move them."}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              <ArrowRightCircle className="h-3.5 w-3.5" /> Move to Next Stage
+            </button>
+            <button
+              disabled={bulkBusy || !selectionCanMove(prevStageFor)}
+              onClick={() => setBulkStageNoteKind("prev")}
+              title={selectionCanMove(prevStageFor) ? undefined : "Everyone selected is already on the first stage — there's nowhere earlier to move them back to."}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              <ArrowLeftCircle className="h-3.5 w-3.5" /> Move Back
+            </button>
             <button disabled={bulkBusy} onClick={() => setShowBulkEditModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 cursor-pointer disabled:opacity-50 transition">
               <PencilLine className="h-3.5 w-3.5" /> Bulk Edit
             </button>
