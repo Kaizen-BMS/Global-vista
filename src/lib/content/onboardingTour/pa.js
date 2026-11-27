@@ -20,7 +20,7 @@ export const ONBOARDING_TOUR_PA = [
     steps: [
       { element: '[data-tour-target="students-add-btn"]', popover: { title: "ਵਿਦਿਆਰਥੀ ਜੋੜੋ", description: "ਨਵਾਂ ਵਿਦਿਆਰਥੀ ਜੋੜਨ ਲਈ ਇੱਥੇ ਕਲਿੱਕ ਕਰੋ।" } },
       { element: '[data-tour-target="students-stage-tabs"]', popover: { title: "Stage ਟੈਬਸ", description: "ਵੇਖੋ ਕਿੰਨੇ students ਕਿਸ stage ਵਿੱਚ ਹਨ — ਕਿਸੇ ਟੈਬ 'ਤੇ ਕਲਿੱਕ ਕਰਕੇ filter ਕਰੋ।" } },
-      { element: '[data-tour-target="students-filters-btn"]', popover: { title: "Filters", description: "List ਨੂੰ ਛੋਟਾ ਕਰੋ — ਕਿਸਨੂੰ assign ਕੀਤਾ ਹੈ, tag, ਜਾਂ dates ਦੇ ਹਿਸਾਬ ਨਾਲ।" } },
+      { element: '[data-tour-target="students-columns-btn"]', popover: { title: "Columns & Filters", description: "ਇੱਥੋਂ columns ਵਿਖਾਓ/ਲੁਕਾਓ — ਅਤੇ ਹਰ column ਦੇ header 'ਤੇ ਉਸਦਾ ਆਪਣਾ filter icon ਹੈ, ਜਿਸ ਨਾਲ list ਉਸ field ਮੁਤਾਬਕ ਛੋਟੀ ਹੋ ਜਾਂਦੀ ਹੈ।" } },
       { popover: { title: "ਇੱਕ ਹੋਰ ਗੱਲ", description: "ਕਿਸੇ ਵੀ ਵਿਦਿਆਰਥੀ ਦੇ ਨਾਮ 'ਤੇ ਕਲਿੱਕ ਕਰਕੇ ਉਸਦੀ profile ਖੋਲ੍ਹੋ — ਉੱਥੇ ਹੀ ਤੁਹਾਨੂੰ ਉਹਨਾਂ ਦੇ Notes, Follow-ups ਤੇ Calls ਮਿਲਣਗੇ।" } },
     ],
   },

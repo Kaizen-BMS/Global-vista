@@ -26,7 +26,7 @@ export const ONBOARDING_TOUR_EN = [
     steps: [
       { element: '[data-tour-target="students-add-btn"]', popover: { title: "Add a Student", description: "Click here to add a new student." } },
       { element: '[data-tour-target="students-stage-tabs"]', popover: { title: "Stage Tabs", description: "See how many students are at each stage — click a tab to filter by it." } },
-      { element: '[data-tour-target="students-filters-btn"]', popover: { title: "Filters", description: "Narrow down the list — by who it's assigned to, tags, or dates." } },
+      { element: '[data-tour-target="students-columns-btn"]', popover: { title: "Columns & Filters", description: "Show or hide columns here — and each column header has its own filter icon to narrow the list by that exact field." } },
       { popover: { title: "One more thing", description: "Click on any student's name to open their profile — that's where you'll find Notes, Follow-ups, and Calls for them." } },
     ],
   },

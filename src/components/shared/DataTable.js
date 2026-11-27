@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
-import { Settings2, ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react";
+import { Settings2, ChevronUp, ChevronDown, ChevronsUpDown, Filter } from "lucide-react";
 import { useLocalStorageState } from "@/hooks/useLocalStorageState";
 import FloatingPanel from "@/components/shared/FloatingPanel";
 
@@ -24,6 +24,17 @@ export default function DataTable({
   const [contextMenu, setContextMenu] = useState(null); // { x, y, row }
   const columnMenuAnchorRef = useRef(null);
   const resizingRef = useRef(null);
+  // Excel-style per-column filter popover — only one open at a time, keyed
+  // by column key. A column opts in by giving its def a `filter: { active,
+  // render() }` (active controls the icon's highlight, render() returns
+  // the popover's own content — a plain <select>/date range/etc, already
+  // wired to whatever state the caller uses). Nothing here applies or
+  // clears a filter itself: closing this popover is pure visibility, so a
+  // value the caller already committed (e.g. onChange straight to a URL
+  // param) is never touched just by opening/closing — only the caller's
+  // own Clear control inside render() does that.
+  const [filterOpenKey, setFilterOpenKey] = useState(null);
+  const filterAnchorRefs = useRef({});
 
   const onResizeMove = useCallback((e) => {
     const r = resizingRef.current;
@@ -61,6 +72,7 @@ export default function DataTable({
           <button
             ref={columnMenuAnchorRef}
             type="button"
+            data-tour-target="students-columns-btn"
             onClick={() => setColumnMenuOpen((o) => !o)}
             className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition"
           >
@@ -91,22 +103,38 @@ export default function DataTable({
                 const width = colWidths[c.key] || c.width || 150;
                 return (
                   <th key={c.key} scope="col" style={{ width }} className="relative px-4 py-3 select-none group/th" aria-sort={c.sortable && sortKey === c.key ? (sortDir === "ASC" ? "ascending" : "descending") : undefined}>
-                    {c.sortable ? (
-                      <button
-                        type="button"
-                        onClick={() => onSort?.(c.key)}
-                        className="flex items-center gap-1 cursor-pointer hover:text-foreground"
-                      >
-                        <span className="truncate">{c.label}</span>
-                        {sortKey === c.key
-                          ? (sortDir === "ASC" ? <ChevronUp className="h-3 w-3 shrink-0" /> : <ChevronDown className="h-3 w-3 shrink-0" />)
-                          : <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-40 group-hover/th:opacity-70" />}
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-1">
-                        <span className="truncate">{c.label}</span>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {c.sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => onSort?.(c.key)}
+                          className="flex items-center gap-1 min-w-0 cursor-pointer hover:text-foreground"
+                        >
+                          <span className="truncate">{c.label}</span>
+                          {sortKey === c.key
+                            ? (sortDir === "ASC" ? <ChevronUp className="h-3 w-3 shrink-0" /> : <ChevronDown className="h-3 w-3 shrink-0" />)
+                            : <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-40 group-hover/th:opacity-70" />}
+                        </button>
+                      ) : (
+                        <span className="truncate min-w-0">{c.label}</span>
+                      )}
+                      {c.filter && (
+                        <>
+                          <button
+                            type="button"
+                            ref={(el) => { filterAnchorRefs.current[c.key] = el; }}
+                            onClick={(e) => { e.stopPropagation(); setFilterOpenKey((k) => (k === c.key ? null : c.key)); }}
+                            title="Filter"
+                            className={`flex items-center justify-center p-0.5 rounded cursor-pointer shrink-0 transition ${c.filter.active ? "text-indigo-400" : "text-muted-foreground opacity-50 hover:opacity-100 hover:text-foreground"}`}
+                          >
+                            <Filter className="h-3 w-3" fill={c.filter.active ? "currentColor" : "none"} />
+                          </button>
+                          <FloatingPanel anchorRef={{ current: filterAnchorRefs.current[c.key] }} open={filterOpenKey === c.key} onClose={() => setFilterOpenKey(null)} width={220} align="start" className="p-3">
+                            {c.filter.render()}
+                          </FloatingPanel>
+                        </>
+                      )}
+                    </div>
                     <div
                       onMouseDown={(e) => startResize(e, c.key, width, c.minWidth)}
                       className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-indigo-500/40 transition-colors"

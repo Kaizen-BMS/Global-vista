@@ -122,11 +122,8 @@ export default async function LeadManagementPage({ searchParams }) {
 
       {isChildCompany && <StageTabs stages={stages} counts={stageCounts} total={result.total} />}
       <LeadFilters
-        sources={sources} services={services}
-        counsellors={isAggregated ? [] : counsellorsResult.users}
-        tags={tags} allowImportExport={canImportExport} stages={stages} isChildCompany={isChildCompany}
+        allowImportExport={canImportExport} isChildCompany={isChildCompany}
         aggregated={isAggregated} schools={result.schools || []}
-        customFields={customFields}
       />
       <LeadsTable
         leads={result.leads}
@@ -136,6 +133,7 @@ export default async function LeadManagementPage({ searchParams }) {
         canManageNotes={canManageNotes}
         currentUserId={session.id}
         assignableUsers={counsellorsResult.users}
+        sources={sources} services={services} tags={tags}
         sortKey={sp?.sort || "created_at"}
         sortDir={sp?.dir || "DESC"}
         isChildCompany={isChildCompany}

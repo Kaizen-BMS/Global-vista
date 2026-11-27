@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { Eye, Phone, Mail, Contact2, UserPlus, UserMinus, Loader2, CheckCircle2, ArrowRightCircle, ArrowLeftCircle, StickyNote, PencilLine, Send, Building2, Undo2 } from "lucide-react";
+import { Eye, Phone, Mail, Contact2, UserPlus, UserMinus, Loader2, CheckCircle2, ArrowRightCircle, ArrowLeftCircle, StickyNote, PencilLine, Send, Building2, Undo2, X } from "lucide-react";
 import StageBadge from "@/components/crm/badges/StageBadge";
 import PriorityBadge from "@/components/crm/badges/PriorityBadge";
 import EmptyState from "@/components/shared/EmptyState";
@@ -18,8 +18,9 @@ import BulkPreviewEditModal from "@/components/crm/leads/BulkPreviewEditModal";
 import BulkEmailModal from "@/components/crm/leads/BulkEmailModal";
 import StageNoteModal from "@/components/crm/leads/StageNoteModal";
 import { openLeadAcrossCompanies } from "@/lib/helpers/peekLead";
+import { LEAD_PRIORITIES, LEAD_TERMINAL_STAGES } from "@/lib/modules/crm/constants/leadStages";
 
-export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canClaim, canManageNotes = false, currentUserId, assignableUsers = [], sortKey = "created_at", sortDir = "DESC", isChildCompany = false, stages = [], customFields = [], aggregated = false, homeCompanyId = null, gveCompanyId = null, totalCount = null }) {
+export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canClaim, canManageNotes = false, currentUserId, assignableUsers = [], sources = [], services = [], tags = [], sortKey = "created_at", sortDir = "DESC", isChildCompany = false, stages = [], customFields = [], aggregated = false, homeCompanyId = null, gveCompanyId = null, totalCount = null }) {
   const terms = getCrmTerms(isChildCompany);
   const router = useRouter();
   const pathname = usePathname();
@@ -285,6 +286,85 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     router.push(`${pathname}?${params.toString()}`);
   }
 
+  // Every column-header filter below writes straight to the same URL
+  // params the old standalone Filters panel used — listLeads/
+  // listAggregatedSchoolLeads don't know or care which UI set them, so
+  // this is a pure relocation, not a new filtering mechanism. Applies
+  // immediately on change (no draft/staging state to lose), so opening a
+  // DIFFERENT column's filter, or just clicking elsewhere to close this
+  // one, never discards what's already set — only picking the blank
+  // "All …" option (or a date range's own Clear) removes it.
+  function setFilterParam(key, value) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) params.set(key, value);
+    else params.delete(key);
+    params.delete("page");
+    router.push(`${pathname}?${params.toString()}`);
+  }
+
+  function selectFilterPopover(paramKey, label, options, placeholder = `All ${label}`) {
+    return () => (
+      <div className="min-w-44">
+        <label className="block text-xs text-muted-foreground mb-1">{label}</label>
+        <select
+          value={searchParams.get(paramKey) || ""}
+          onChange={(e) => { e.stopPropagation(); setFilterParam(paramKey, e.target.value); }}
+          onClick={(e) => e.stopPropagation()}
+          className="w-full px-2.5 py-1.5 rounded-lg bg-muted border border-border text-foreground text-sm cursor-pointer"
+        >
+          <option value="">{placeholder}</option>
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </div>
+    );
+  }
+
+  function textFilterPopover(paramKey, label, placeholder) {
+    return () => (
+      <div className="min-w-44">
+        <label className="block text-xs text-muted-foreground mb-1">{label}</label>
+        <div className="flex items-center gap-1.5">
+          <input
+            defaultValue={searchParams.get(paramKey) || ""}
+            onChange={(e) => setFilterParam(paramKey, e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            placeholder={placeholder}
+            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-muted border border-border text-foreground text-sm"
+          />
+          {searchParams.get(paramKey) && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); setFilterParam(paramKey, ""); }} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer shrink-0">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function dateRangeFilterPopover(fromKey, toKey, label) {
+    return () => (
+      <div className="min-w-48 space-y-2">
+        <div>
+          <label className="block text-xs text-muted-foreground mb-1">{label} from</label>
+          <input type="date" defaultValue={searchParams.get(fromKey) || ""} onChange={(e) => setFilterParam(fromKey, e.target.value)} onClick={(e) => e.stopPropagation()} className="w-full px-2.5 py-1.5 rounded-lg bg-muted border border-border text-foreground text-sm" />
+        </div>
+        <div>
+          <label className="block text-xs text-muted-foreground mb-1">{label} to</label>
+          <input type="date" defaultValue={searchParams.get(toKey) || ""} onChange={(e) => setFilterParam(toKey, e.target.value)} onClick={(e) => e.stopPropagation()} className="w-full px-2.5 py-1.5 rounded-lg bg-muted border border-border text-foreground text-sm" />
+        </div>
+        {(searchParams.get(fromKey) || searchParams.get(toKey)) && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); const params = new URLSearchParams(searchParams.toString()); params.delete(fromKey); params.delete(toKey); params.delete("page"); router.push(`${pathname}?${params.toString()}`); }}
+            className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+    );
+  }
+
   async function bulkSetStatus(status) {
     const ids = await resolveBulkIds();
     const count = ids.length;
@@ -405,6 +485,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
   function inlineSelectColumn(fieldKey, label, field, width = 150, columnKey = fieldKey) {
     return {
       key: columnKey, label, width, sortable: true,
+      filter: { active: !!searchParams.get(`cf_${fieldKey}`), render: selectFilterPopover(`cf_${fieldKey}`, label, (field.options || []).map((o) => ({ value: o, label: o })), `All ${label}`) },
       render: (l) => {
         const saving = savingCellKey === `${l.id}:${fieldKey}`;
         return (
@@ -451,9 +532,13 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
       ),
     }] : []),
     { key: "phone", label: "Phone", width: 140, sortable: true, render: (l) => l.phone },
-    { key: "country", label: "Country", width: 120, sortable: true, render: (l) => l.country || "—" },
+    {
+      key: "country", label: "Country", width: 120, sortable: true, render: (l) => l.country || "—",
+      filter: { active: !!searchParams.get("country"), render: textFilterPopover("country", "Country", "e.g. Canada") },
+    },
     {
       key: "source_name", label: "Source", width: 160, sortable: true,
+      filter: { active: !!searchParams.get("sourceId"), render: selectFilterPopover("sourceId", "Source", sources.map((s) => ({ value: s.id, label: s.name }))) },
       render: (l) => (
         <span className="flex flex-col min-w-0">
           <span className="truncate">{l.source_name}</span>
@@ -461,11 +546,14 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         </span>
       ),
     },
-    // Service/Tag/Created/Next Follow-up all have a Filters-panel
-    // dropdown or date range (LeadFilters.js) — every filterable field
-    // needs its own column so the filtered-by value is actually visible
-    // here, not just usable as a search criterion.
-    { key: "service_name", label: "Service", width: 160, sortable: true, render: (l) => l.service_name || "—" },
+    // Every column below carries its own filter funnel icon (click to
+    // filter by that exact column, Excel-style) instead of a separate
+    // standalone Filters button/panel — same URL params as before, just
+    // relocated, so listLeads/listAggregatedSchoolLeads need no change.
+    {
+      key: "service_name", label: "Service", width: 160, sortable: true, render: (l) => l.service_name || "—",
+      filter: { active: !!searchParams.get("serviceId"), render: selectFilterPopover("serviceId", "Service", services.map((s) => ({ value: s.id, label: s.name }))) },
+    },
     {
       key: "created_by_name", label: "Created By", width: 140, sortable: true,
       // created_by is only ever a real staff member for manually-created
@@ -476,6 +564,14 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     },
     {
       key: "assigned_name", label: "Assigned", width: 170, sortable: true,
+      filter: {
+        active: !!searchParams.get("assignedTo"),
+        // Per-person options only make sense for a school's own staff —
+        // GVE's combined view would otherwise offer ITS OWN employees as
+        // filter choices, none of whom are actually a given row's real
+        // assignee (that's always one of the owning school's own staff).
+        render: selectFilterPopover("assignedTo", "Assigned To", [{ value: "me", label: "Me" }, { value: "unassigned", label: "Unassigned" }, ...(aggregated ? [] : assignableUsers.map((u) => ({ value: String(u.id), label: u.name })))], "Anyone"),
+      },
       render: (l) => {
         if (!l.assigned_to) {
           return canClaim ? (
@@ -509,7 +605,12 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         );
       },
     },
-    { key: "stage", label: "Stage", width: 130, sortable: true, render: (l) => <StageBadge stage={l.stage} /> },
+    {
+      key: "stage", label: "Stage", width: 130, sortable: true, render: (l) => <StageBadge stage={l.stage} />,
+      // Schools already have StageTabs as their own dedicated stage
+      // filter — a second one here would be redundant for them.
+      ...(!isChildCompany ? { filter: { active: !!searchParams.get("stage"), render: selectFilterPopover("stage", "Stage", [...stages, ...LEAD_TERMINAL_STAGES].map((s) => ({ value: s, label: s })), "All Stages") } } : {}),
+    },
     ...((isChildCompany || aggregated) && classField ? [inlineSelectColumn("class", "Class", classField, 110)] : []),
     ...((isChildCompany || aggregated) && streamField ? [inlineSelectColumn("stream", "Stream", streamField, 140)] : []),
     ...((isChildCompany || aggregated) && predictedGradeField ? [inlineSelectColumn("predicted_grade", "Predicted Grade", predictedGradeField, 170)] : []),
@@ -543,6 +644,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     ...((isChildCompany || aggregated) && schoolNameField ? [inlineSelectColumn("school_name", "School (Field)", schoolNameField, 150, "cf_school_name")] : []),
     {
       key: "tags", label: "Tags", width: 160, sortable: true,
+      filter: { active: !!searchParams.get("tag"), render: selectFilterPopover("tag", "Tag", tags.map((t) => ({ value: t, label: t })), "Any tag") },
       render: (l) => l.tags ? (
         <span className="flex flex-wrap gap-1 min-w-0">
           {l.tags.split(",").map((t) => t.trim()).filter(Boolean).map((t) => (
@@ -551,8 +653,14 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         </span>
       ) : "—",
     },
-    { key: "created_at", label: "Created", width: 120, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{formatDate(l.created_at)}</span> },
-    { key: "next_follow_up", label: "Next Follow-up", width: 140, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{formatDate(l.next_follow_up)}</span> },
+    {
+      key: "created_at", label: "Created", width: 120, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{formatDate(l.created_at)}</span>,
+      filter: { active: !!(searchParams.get("createdFrom") || searchParams.get("createdTo")), render: dateRangeFilterPopover("createdFrom", "createdTo", "Created") },
+    },
+    {
+      key: "next_follow_up", label: "Next Follow-up", width: 140, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{formatDate(l.next_follow_up)}</span>,
+      filter: { active: !!(searchParams.get("followupFrom") || searchParams.get("followupTo")), render: dateRangeFilterPopover("followupFrom", "followupTo", "Follow-up") },
+    },
     ...(isChildCompany ? [{
       key: "stage_status", label: "Stage Status", width: 190,
       render: (l) => {
@@ -592,7 +700,10 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         );
       },
     }] : []),
-    ...(isChildCompany ? [] : [{ key: "priority", label: "Priority", width: 110, sortable: true, render: (l) => <PriorityBadge priority={l.priority} /> }]),
+    ...(isChildCompany ? [] : [{
+      key: "priority", label: "Priority", width: 110, sortable: true, render: (l) => <PriorityBadge priority={l.priority} />,
+      filter: { active: !!searchParams.get("priority"), render: selectFilterPopover("priority", "Priority", LEAD_PRIORITIES.map((p) => ({ value: p, label: p })), "All Priorities") },
+    }]),
     {
       key: "notes_quick", label: "Notes", width: 90, hideable: false,
       render: (l) => (
