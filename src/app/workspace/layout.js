@@ -79,7 +79,7 @@ export default async function WorkspaceLayout({ children }) {
     <TimezoneProvider timezone={timezone} hour12={hour12}>
       <MobileNavProvider>
         <div
-          className="h-screen bg-background flex overflow-hidden"
+          className="h-screen bg-background flex overflow-hidden print:h-auto print:block print:overflow-visible"
           style={{ "--brand-primary": company?.primary_color || "#4f46e5", "--brand-secondary": company?.secondary_color || "#171717" }}
         >
           <BrandFavicon faviconUrl={company?.favicon_url} />
@@ -87,10 +87,10 @@ export default async function WorkspaceLayout({ children }) {
           <RealtimeUpdatesWatcher />
           {canViewLeads && <FollowupReminderWatcher />}
           <Sidebar session={session} navItems={navItems} company={company} showPoweredBy={showPoweredBy} />
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 print:block">
             {session.home_company_id && !isPeeking && <ChildCompanyBanner companyName={company?.name} homeCompanyName={homeCompany?.name} />}
             <Topbar company={company} session={session} />
-            <main className="flex-1 overflow-y-auto p-4 md:p-6">
+            <main className="flex-1 overflow-y-auto p-4 md:p-6 print:overflow-visible print:h-auto print:p-0">
               {session.must_change_password ? <div className="max-w-md mx-auto mt-12"><h1 className="text-xl font-semibold text-foreground mb-1">Set a New Password</h1><ChangePasswordForm forced /></div> : <PageTransition>{children}</PageTransition>}
             </main>
           </div>
