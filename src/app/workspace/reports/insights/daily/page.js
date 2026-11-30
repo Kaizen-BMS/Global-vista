@@ -41,7 +41,7 @@ export default async function DailySummaryPage({ searchParams }) {
         </p>
 
         <InsightsTabs />
-        <DailyReportControls isOwner={isOwner} schools={schoolsOverview?.schools || []} date={report.date} />
+        <DailyReportControls isOwner={isOwner} schools={schoolsOverview?.schools || []} date={report.date} maxDate={new Date().toISOString().slice(0, 10)} />
         <DailySummaryPanels report={report} />
       </div>
     </PrintSelectionProvider>

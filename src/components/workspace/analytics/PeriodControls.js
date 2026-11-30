@@ -9,7 +9,7 @@ function setParam(router, pathname, searchParams, key, value) {
   router.push(`${pathname}?${params.toString()}`);
 }
 
-export function DailyReportControls({ isOwner = false, schools = [], date }) {
+export function DailyReportControls({ isOwner = false, schools = [], date, maxDate }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -20,7 +20,7 @@ export function DailyReportControls({ isOwner = false, schools = [], date }) {
       <input
         type="date"
         value={date}
-        max={new Date().toISOString().slice(0, 10)}
+        max={maxDate}
         onChange={(e) => setParam(router, pathname, searchParams, "date", e.target.value)}
         className="px-3 py-2 rounded-lg bg-card border border-border text-foreground text-sm cursor-pointer"
       />
@@ -40,7 +40,7 @@ export function DailyReportControls({ isOwner = false, schools = [], date }) {
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export function MonthlyReportControls({ isOwner = false, schools = [], year, month }) {
+export function MonthlyReportControls({ isOwner = false, schools = [], year, month, currentYear }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -53,7 +53,6 @@ export function MonthlyReportControls({ isOwner = false, schools = [], year, mon
   }
 
   const years = [];
-  const currentYear = new Date().getFullYear();
   for (let y = currentYear; y >= currentYear - 3; y--) years.push(y);
 
   return (

@@ -42,7 +42,7 @@ export default async function MonthlyMsrPage({ searchParams }) {
         </p>
 
         <InsightsTabs />
-        <MonthlyReportControls isOwner={isOwner} schools={schoolsOverview?.schools || []} year={report.year} month={report.month} />
+        <MonthlyReportControls isOwner={isOwner} schools={schoolsOverview?.schools || []} year={report.year} month={report.month} currentYear={new Date().getFullYear()} />
         <MonthlyMsrPanels report={report} isOwner={isOwner} />
       </div>
     </PrintSelectionProvider>
