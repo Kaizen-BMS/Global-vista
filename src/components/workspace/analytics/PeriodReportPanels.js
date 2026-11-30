@@ -1,6 +1,6 @@
 import { Kpi } from "@/components/workspace/dashboard/KpiGrid";
 import AlertsPanel from "@/components/workspace/analytics/AlertsPanel";
-import { MONTH_NAMES } from "@/components/workspace/analytics/PeriodControls";
+import { MONTH_NAMES } from "@/lib/helpers/monthNames";
 
 export function DailySummaryPanels({ report }) {
   return (

@@ -1,6 +1,7 @@
 "use client";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { CalendarDays } from "lucide-react";
+import { MONTH_NAMES } from "@/lib/helpers/monthNames";
 
 function setParam(router, pathname, searchParams, key, value) {
   const params = new URLSearchParams(searchParams.toString());
@@ -37,8 +38,6 @@ export function DailyReportControls({ isOwner = false, schools = [], date, maxDa
     </div>
   );
 }
-
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function MonthlyReportControls({ isOwner = false, schools = [], year, month, currentYear }) {
   const router = useRouter();
@@ -77,5 +76,3 @@ export function MonthlyReportControls({ isOwner = false, schools = [], year, mon
     </div>
   );
 }
-
-export { MONTH_NAMES };
