@@ -740,8 +740,8 @@ export async function getAggregatedStudentDemographics(session, filters = {}) {
   const params = [ids, ...filterParams];
 
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM leads l WHERE ${whereSql}`, params);
-  const [byClass] = await pool.query(`SELECT COALESCE(cfv_class.value,'Not Set') AS label, COUNT(*) AS count FROM leads l ${singleFieldJoin("class")} WHERE ${whereSql} GROUP BY label ORDER BY label`, params);
-  const [byStream] = await pool.query(`SELECT COALESCE(cfv_stream.value,'Not Set') AS label, COUNT(*) AS count FROM leads l ${singleFieldJoin("stream")} WHERE ${whereSql} GROUP BY label ORDER BY label`, params);
+  const [byClass] = await pool.query(`SELECT COALESCE(cfv_class.value,'Not Set') AS label, COUNT(*) AS count FROM leads l ${singleFieldJoin("class")} WHERE ${whereSql} GROUP BY COALESCE(cfv_class.value,'Not Set') ORDER BY label`, params);
+  const [byStream] = await pool.query(`SELECT COALESCE(cfv_stream.value,'Not Set') AS label, COUNT(*) AS count FROM leads l ${singleFieldJoin("stream")} WHERE ${whereSql} GROUP BY COALESCE(cfv_stream.value,'Not Set') ORDER BY label`, params);
   const [bySchool] = await pool.query(
     `SELECT l.company_id AS companyId, co.name AS schoolName, COUNT(*) AS count
      FROM leads l LEFT JOIN companies co ON co.id = l.company_id WHERE ${whereSql} GROUP BY l.company_id, co.name ORDER BY count DESC`,

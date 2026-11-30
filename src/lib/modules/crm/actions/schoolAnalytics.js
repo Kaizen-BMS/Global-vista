@@ -88,12 +88,14 @@ export async function getStudentDemographics(session, filters = {}) {
 
   const [byClass] = await pool.query(
     `SELECT COALESCE(cfv_class.value, 'Not Set') AS label, COUNT(*) AS count
-     FROM leads l ${singleFieldJoin("class")} WHERE ${whereSql} GROUP BY label ORDER BY label`,
+     FROM leads l ${singleFieldJoin("class")} WHERE ${whereSql}
+     GROUP BY COALESCE(cfv_class.value, 'Not Set') ORDER BY label`,
     params
   );
   const [byStream] = await pool.query(
     `SELECT COALESCE(cfv_stream.value, 'Not Set') AS label, COUNT(*) AS count
-     FROM leads l ${singleFieldJoin("stream")} WHERE ${whereSql} GROUP BY label ORDER BY label`,
+     FROM leads l ${singleFieldJoin("stream")} WHERE ${whereSql}
+     GROUP BY COALESCE(cfv_stream.value, 'Not Set') ORDER BY label`,
     params
   );
 
