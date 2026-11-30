@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
-import { canAny } from "@/lib/helpers/permissions";
+import { canAny, can } from "@/lib/helpers/permissions";
 import { isModuleEnabledForCompany } from "@/lib/platform/tenant";
 import ForbiddenState from "@/components/shared/ForbiddenState";
-import { Contact2, Users, ListTodo, FileText, ScrollText, LayoutDashboard, HardDrive } from "lucide-react";
+import { Contact2, Users, ListTodo, FileText, ScrollText, LayoutDashboard, HardDrive, LineChart } from "lucide-react";
 
 const REPORTS = [
   { href: "/workspace/reports/leads", label: "Leads Report", icon: Contact2, permission: "leads.view", description: "Every lead with source, service, stage, and assignment." },
@@ -16,7 +16,8 @@ const REPORTS = [
 ];
 
 const ANALYTICS = [
-  { href: "/workspace/dashboard", label: "CRM & Workspace Analytics", icon: LayoutDashboard, description: "Pipeline, conversion, team performance, and org charts — already live on the dashboard." },
+  { href: "/workspace/dashboard", label: "CRM & Workspace Analytics", icon: LayoutDashboard, permission: null, description: "Pipeline, conversion, team performance, and org charts — already live on the dashboard." },
+  { href: "/workspace/reports/insights", label: "Project UDAAN Insights", icon: LineChart, permission: "reports.insights.view", description: "Student demographics, academic profiling, counsellor performance, workshops, and milestones." },
 ];
 
 export default async function ReportsHubPage() {
@@ -27,6 +28,10 @@ export default async function ReportsHubPage() {
   const visible = [];
   for (const r of REPORTS) {
     if (!r.permission || (await canAny(session, [r.permission, "employee_documents.manage", "leads.documents.manage"]))) visible.push(r);
+  }
+  const visibleAnalytics = [];
+  for (const a of ANALYTICS) {
+    if (!a.permission || (await can(session, a.permission))) visibleAnalytics.push(a);
   }
 
   return (
@@ -47,7 +52,7 @@ export default async function ReportsHubPage() {
 
       <p className="text-muted-foreground text-xs font-semibold uppercase tracking-wide mb-3">Analytics</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {ANALYTICS.map(({ href, label, icon: Icon, description }) => (
+        {visibleAnalytics.map(({ href, label, icon: Icon, description }) => (
           <Link key={href} href={href} className="bg-card border border-border hover:border-border rounded-xl p-5 transition">
             <Icon className="h-6 w-6 text-emerald-400 mb-3" />
             <p className="text-foreground font-medium mb-1">{label}</p>

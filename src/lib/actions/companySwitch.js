@@ -845,8 +845,8 @@ export async function getAggregatedCounsellorAllocation(session, filters = {}) {
   const [counsellorRows] = await pool.query(
     `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName
      FROM users u LEFT JOIN companies co ON co.id = u.company_id
-     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active'`,
-    [ids]
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' ${filters.schoolId ? "AND u.company_id = ?" : ""}`,
+    filters.schoolId ? [ids, filters.schoolId] : [ids]
   );
   const assignedWhereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, `l.assigned_to IS NOT NULL`, ...filterWhere].join(" AND ");
   const [countRows] = await pool.query(`SELECT l.assigned_to AS userId, COUNT(*) AS cnt FROM leads l WHERE ${assignedWhereSql} GROUP BY l.assigned_to`, [ids, ...filterParams]);

@@ -23,10 +23,12 @@ export function singleFieldJoin(fieldKey) {
            LEFT JOIN lead_custom_field_values ${v} ON ${v}.lead_id = l.id AND ${v}.custom_field_id = ${f}.id`;
 }
 
-/** The shared Class/Stream/Counsellor filters every widget on the Insights
- * page can apply — Class/Stream via the same EXISTS-against-the-EAV-table
- * shape `applyCustomFieldFilters` (leads.js) already uses, Counsellor as a
- * plain `assigned_to` match. */
+/** The shared Class/Stream/Band/Counsellor/Counselling-Status filters every
+ * widget on the Insights page can apply — Class/Stream/Band via the same
+ * EXISTS-against-the-EAV-table shape `applyCustomFieldFilters` (leads.js)
+ * already uses, Counsellor as a plain `assigned_to` match, Counselling
+ * Status as a plain `l.stage` match (schools' own pipeline stages already
+ * represent counselling progress — see the Pipeline Stages feature). */
 export function buildAnalyticsFilterSql(filters = {}) {
   const where = [];
   const params = [];
@@ -38,9 +40,25 @@ export function buildAnalyticsFilterSql(filters = {}) {
     where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id=v.custom_field_id WHERE v.lead_id=l.id AND f.field_key='stream' AND v.value=?)`);
     params.push(filters.streamValue);
   }
+  if (filters.bandValue) {
+    where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id=v.custom_field_id WHERE v.lead_id=l.id AND f.field_key='predicted_grade' AND v.value=?)`);
+    params.push(filters.bandValue);
+  }
   if (filters.counsellorId) {
     where.push(`l.assigned_to = ?`);
     params.push(filters.counsellorId);
+  }
+  if (filters.stageValue) {
+    where.push(`l.stage = ?`);
+    params.push(filters.stageValue);
+  }
+  // Owner-only "School" filter — additive on top of the caller's own
+  // `company_id IN (ids)` base condition (aggregatedCompanyIds already
+  // validated), so an invalid id here just yields zero rows, never a
+  // security hole.
+  if (filters.schoolId) {
+    where.push(`l.company_id = ?`);
+    params.push(filters.schoolId);
   }
   return { where, params };
 }
