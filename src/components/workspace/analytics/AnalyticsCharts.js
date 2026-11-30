@@ -71,23 +71,23 @@ function ComparisonTable({ title, rows }) {
   if (!rows || !rows.length) return null;
   const bandLabels = rows[0]?.bands?.map((b) => b.label) || [];
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto">
+    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto print:overflow-visible print:break-inside-avoid">
       <p className="text-foreground font-medium mb-3">{title}</p>
-      <table className="w-full text-xs">
+      <table className="w-full text-xs print:table-fixed print:text-[8px] print:leading-tight">
         <thead>
           <tr className="text-left text-muted-foreground border-b border-border">
             <th className="py-2 pr-3">Group</th>
             <th className="py-2 pr-3">Total</th>
-            {bandLabels.map((b) => <th key={b} className="py-2 pr-3 whitespace-nowrap">{b}</th>)}
+            {bandLabels.map((b) => <th key={b} className="py-2 pr-3 whitespace-nowrap print:whitespace-normal print:pr-1">{b}</th>)}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.group} className="border-b border-border/60">
-              <td className="py-2 pr-3 text-foreground">{r.group}</td>
-              <td className="py-2 pr-3 text-foreground tabular-nums">{r.total}</td>
+              <td className="py-2 pr-3 text-foreground print:pr-1">{r.group}</td>
+              <td className="py-2 pr-3 text-foreground tabular-nums print:pr-1">{r.total}</td>
               {r.bands.map((b) => (
-                <td key={b.label} className="py-2 pr-3 tabular-nums text-muted-foreground">
+                <td key={b.label} className="py-2 pr-3 tabular-nums text-muted-foreground print:pr-1">
                   {b.count} {r.total > 0 && <Pct value={Math.round((b.count / r.total) * 1000) / 10} />}
                 </td>
               ))}
@@ -113,7 +113,7 @@ export function PerformanceComparisonTables({ comparison }) {
 export function CounsellorAllocationBars({ allocation, isOwner }) {
   const max = Math.max(1, ...allocation.counsellors.map((c) => c.studentsAssigned));
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-4">
+    <div className="bg-card border border-border rounded-xl p-4 mb-4 print:break-inside-avoid">
       <div className="flex items-center justify-between mb-3">
         <p className="text-foreground font-medium">Counsellor Allocation</p>
         <p className="text-muted-foreground text-xs">
@@ -139,9 +139,9 @@ export function CounsellorAllocationBars({ allocation, isOwner }) {
 
 export function CounsellorPerformanceTable({ performance, isOwner }) {
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto">
+    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto print:overflow-visible print:break-inside-avoid">
       <p className="text-foreground font-medium mb-3">Counsellor Performance</p>
-      <table className="w-full text-xs">
+      <table className="w-full text-xs print:table-fixed print:text-[8px] print:leading-tight">
         <thead>
           <tr className="text-left text-muted-foreground border-b border-border">
             <th className="py-2 pr-3">Counsellor</th>
@@ -172,9 +172,9 @@ export function CounsellorPerformanceTable({ performance, isOwner }) {
 export function SchoolComparisonTable({ schoolComparison }) {
   if (!schoolComparison) return null;
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto">
+    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto print:overflow-visible print:break-inside-avoid">
       <p className="text-foreground font-medium mb-3">School Comparison</p>
-      <table className="w-full text-xs">
+      <table className="w-full text-xs print:table-fixed print:text-[8px] print:leading-tight">
         <thead>
           <tr className="text-left text-muted-foreground border-b border-border">
             <th className="py-2 pr-3">School</th>
@@ -207,7 +207,7 @@ export function WorkshopAttendancePanel({ workshopSummary, isOwner }) {
   const studentRate = overall.invited ? Math.round((overall.studentsAttended / overall.invited) * 1000) / 10 : 0;
   const parentRate = overall.invited ? Math.round((overall.parentsAttended / overall.invited) * 1000) / 10 : 0;
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto">
+    <div className="bg-card border border-border rounded-xl p-4 mb-4 overflow-x-auto print:overflow-visible print:break-inside-avoid">
       <div className="flex items-center justify-between mb-3">
         <p className="text-foreground font-medium">Workshop Participation</p>
         <p className="text-muted-foreground text-xs">Student attendance {studentRate}% · Parent attendance {parentRate}%</p>
@@ -215,7 +215,7 @@ export function WorkshopAttendancePanel({ workshopSummary, isOwner }) {
       {sessions.length === 0 ? (
         <p className="text-muted-foreground text-xs">No workshop sessions recorded yet.</p>
       ) : (
-        <table className="w-full text-xs">
+        <table className="w-full text-xs print:table-fixed print:text-[8px] print:leading-tight">
           <thead>
             <tr className="text-left text-muted-foreground border-b border-border">
               {isOwner ? <th className="py-2 pr-3">School</th> : <th className="py-2 pr-3">Session</th>}
@@ -256,7 +256,7 @@ function ProgressBar({ label, pct, count, total }) {
 
 export function MilestoneProgressPanel({ milestoneSummary, isOwner }) {
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-4">
+    <div className="bg-card border border-border rounded-xl p-4 mb-4 print:break-inside-avoid">
       <p className="text-foreground font-medium mb-3">Project Milestones</p>
       <div className="space-y-2">
         {isOwner ? (
@@ -292,7 +292,7 @@ export function StageFunnelChart({ impact }) {
 
 export function ImpactSummaryCards({ impact }) {
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4 print:break-inside-avoid">
       <div className="bg-card border border-border rounded-xl p-3">
         <p className="text-muted-foreground text-xs mb-1">Workshop Attendance</p>
         <p className="text-foreground font-semibold text-lg">{impact.workshopAttendanceRate}%</p>

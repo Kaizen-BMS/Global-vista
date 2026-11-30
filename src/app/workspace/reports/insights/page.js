@@ -74,6 +74,8 @@ export default async function InsightsPage({ searchParams }) {
 
   return (
     <div>
+      {/* Wide comparison tables need the extra width — scoped to this page only, doesn't touch other Print/PDF buttons in the app. */}
+      <style>{"@media print { @page { size: landscape; } }"}</style>
       <div className="flex items-center justify-between mb-1 flex-wrap gap-3">
         <h1 className="text-xl font-semibold text-foreground">Project UDAAN Insights</h1>
         <InsightsExportButtons />

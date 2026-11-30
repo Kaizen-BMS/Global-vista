@@ -31,7 +31,7 @@ export function Kpi({ label, value, icon, accent = "indigo", hint, href, compact
       {Icon && <div className={`${compact ? "h-7 w-7" : "h-9 w-9"} shrink-0 rounded-lg flex items-center justify-center ${ACCENTS[accent]}`}><Icon className={compact ? "h-3.5 w-3.5" : "h-4.5 w-4.5"} /></div>}
     </>
   );
-  const className = `bg-card border border-border rounded-xl flex items-center justify-between transition-all ${compact ? "p-2.5" : "p-4"}`;
+  const className = `bg-card border border-border rounded-xl flex items-center justify-between transition-all print:break-inside-avoid ${compact ? "p-2.5" : "p-4"}`;
   return href ? (
     <Link href={href} className={`${className} cursor-pointer hover:border-border hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/20`}>{content}</Link>
   ) : (

@@ -50,14 +50,14 @@ export default function ChartCard({ title, subtitle, empty, emptyLabel, data, cs
 
   return (
     <>
-      <div className={`group relative bg-card border border-border rounded-xl transition-colors hover:border-muted-foreground/30 ${compact ? "p-3" : "p-5"}`}>
+      <div className={`group relative bg-card border border-border rounded-xl transition-colors hover:border-muted-foreground/30 print:break-inside-avoid ${compact ? "p-3" : "p-5"}`}>
         {hasData && (
           <button
             type="button"
             onClick={() => setOpen(true)}
             title="Expand chart"
             aria-label={`Expand ${title} chart`}
-            className={`absolute ${compact ? "top-2.5 right-2.5" : "top-4 right-4"} h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-muted hover:text-foreground transition cursor-pointer`}
+            className={`absolute ${compact ? "top-2.5 right-2.5" : "top-4 right-4"} h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-muted hover:text-foreground transition cursor-pointer print:hidden`}
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </button>

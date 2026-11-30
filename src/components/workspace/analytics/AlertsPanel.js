@@ -22,7 +22,7 @@ export default function AlertsPanel({ missingAcademicCount, followupAlerts, inco
   if (!hasAny) return null;
 
   return (
-    <div className="bg-card border border-border rounded-xl p-4 mb-6">
+    <div className="bg-card border border-border rounded-xl p-4 mb-6 print:break-inside-avoid">
       <p className="text-foreground font-medium mb-3">Needs Attention</p>
       <div className="space-y-2">
         <AlertRow icon={FileWarning} label="Students missing academic data (predicted grade, previous %, or a subject grade)" count={missingAcademicCount} />
