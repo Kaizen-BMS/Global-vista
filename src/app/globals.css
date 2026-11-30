@@ -150,6 +150,48 @@
   --sidebar-active: rgba(129, 140, 248, 0.18);
 }
 
+/* Printed output always uses the light palette, whatever theme is active on
+   screen — a dark background wastes ink and, worse, most browsers skip
+   printing backgrounds by default, which would leave light-on-dark text
+   invisible on white paper. Declared after .dark so it wins the cascade
+   (same specificity, later source order) without needing !important.
+   print-color-adjust forces card/chart backgrounds to print even when the
+   browser's own "background graphics" print option is left unchecked. */
+@media print {
+  .dark {
+    --background: #F6F8FB;
+    --foreground: #0B1930;
+    --card: #FFFFFF;
+    --card-foreground: #0B1930;
+    --popover: #FFFFFF;
+    --popover-foreground: #0B1930;
+    --primary: #4F46E5;
+    --primary-foreground: #FFFFFF;
+    --secondary: #EEF1F6;
+    --secondary-foreground: #0B1930;
+    --muted: #EEF1F6;
+    --muted-foreground: #5C6E88;
+    --accent: #EEF1F6;
+    --accent-foreground: #0B1930;
+    --destructive: #DC2626;
+    --border: #E3E8F0;
+    --input: #E3E8F0;
+    --ring: #4F46E5;
+    --chart-1: #6366f1;
+    --chart-2: #22d3ee;
+    --chart-3: #34d399;
+    --chart-4: #facc15;
+    --chart-5: #f87171;
+  }
+  html, body {
+    background: #F6F8FB !important;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
