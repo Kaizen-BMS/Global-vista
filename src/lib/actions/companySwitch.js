@@ -8,6 +8,9 @@ import { claimLead, releaseLead, buildInlineCustomFieldSql, resolveSortColumn } 
 import { listLeadCustomFields, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
 import { listLeadPipelineStagesDetailed, renameLeadPipelineStage, addLeadPipelineStageAtStart } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
+import { NOT_DELETED } from "@/lib/helpers/db";
+import { singleFieldJoin, buildAnalyticsFilterSql } from "@/lib/modules/crm/actions/schoolAnalytics";
+import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
 
 // The permanent super-admin account can always switch (unchanged default);
 // any other role can be granted the same ability via the "Switch to Child
@@ -717,4 +720,348 @@ export async function listAllAggregatedLeadIds(session, {
     params
   );
   return rows.map((r) => r.id);
+}
+
+// =====================================================================
+// Project UDAAN Insights — Owner (GVE) side. Every function here mirrors
+// its single-company counterpart in schoolAnalytics.js, scoped
+// `company_id IN (ids)` via aggregatedCompanyIds instead of a single
+// company — same convention every other getAggregated* function in this
+// file already follows. GVE's own id is excluded from "school" breakdowns
+// (it isn't a school) by using listChildCompaniesData's child list for
+// per-school grouping, while still including GVE's own id in the raw
+// `ids` passed to aggregatedCompanyIds-gated permission checks.
+// =====================================================================
+
+export async function getAggregatedStudentDemographics(session, filters = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+  const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
+  const params = [ids, ...filterParams];
+
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM leads l WHERE ${whereSql}`, params);
+  const [byClass] = await pool.query(`SELECT COALESCE(cfv_class.value,'Not Set') AS label, COUNT(*) AS count FROM leads l ${singleFieldJoin("class")} WHERE ${whereSql} GROUP BY label ORDER BY label`, params);
+  const [byStream] = await pool.query(`SELECT COALESCE(cfv_stream.value,'Not Set') AS label, COUNT(*) AS count FROM leads l ${singleFieldJoin("stream")} WHERE ${whereSql} GROUP BY label ORDER BY label`, params);
+  const [bySchool] = await pool.query(
+    `SELECT l.company_id AS companyId, co.name AS schoolName, COUNT(*) AS count
+     FROM leads l LEFT JOIN companies co ON co.id = l.company_id WHERE ${whereSql} GROUP BY l.company_id, co.name ORDER BY count DESC`,
+    params
+  );
+  return { total, byClass, byStream, bySchool };
+}
+
+export async function getAggregatedAcademicProfiling(session, filters = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+  const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
+  const params = [ids, ...filterParams];
+
+  const [rows] = await pool.query(
+    `SELECT l.company_id AS companyId, cfv_predicted_grade.value AS predictedGrade, cfv_previous_year_percentage.value AS previousYearPercentage
+     FROM leads l ${singleFieldJoin("predicted_grade")} ${singleFieldJoin("previous_year_percentage")} WHERE ${whereSql}`,
+    params
+  );
+  return {
+    totalStudents: rows.length,
+    byPredictedGrade: bucketStudentsByBand(rows, { extractLabel: (r) => r.predictedGrade }),
+    byPreviousPercentage: bucketStudentsByBand(rows, { extractPercentage: (r) => r.previousYearPercentage }),
+  };
+}
+
+export async function getAggregatedAcademicPerformanceComparison(session, filters = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+  const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
+  const params = [ids, ...filterParams];
+
+  function groupAndBand(rows, groupKey) {
+    const groups = new Map();
+    for (const row of rows) {
+      const g = row[groupKey] || "Not Set";
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(row);
+    }
+    return [...groups.entries()].map(([group, groupRows]) => ({ group, total: groupRows.length, bands: bucketStudentsByBand(groupRows, { extractLabel: (r) => r.predictedGrade }) }));
+  }
+
+  const [byClassRows] = await pool.query(`SELECT COALESCE(cfv_class.value,'Not Set') AS groupLabel, cfv_predicted_grade.value AS predictedGrade FROM leads l ${singleFieldJoin("class")} ${singleFieldJoin("predicted_grade")} WHERE ${whereSql}`, params);
+  const [byStreamRows] = await pool.query(`SELECT COALESCE(cfv_stream.value,'Not Set') AS groupLabel, cfv_predicted_grade.value AS predictedGrade FROM leads l ${singleFieldJoin("stream")} ${singleFieldJoin("predicted_grade")} WHERE ${whereSql}`, params);
+  const [bySchoolRows] = await pool.query(`SELECT COALESCE(co.name,'Direct') AS groupLabel, cfv_predicted_grade.value AS predictedGrade FROM leads l LEFT JOIN companies co ON co.id=l.company_id ${singleFieldJoin("predicted_grade")} WHERE ${whereSql}`, params);
+  const [bySubjectRows] = await pool.query(
+    `SELECT lsg.subject_name AS groupLabel, lsg.predicted_grade AS predictedGrade
+     FROM lead_subject_grades lsg JOIN leads l ON l.id = lsg.lead_id
+     WHERE lsg.company_id IN (?) AND lsg.is_active = 1 AND l.${NOT_DELETED} ${filterWhere.length ? "AND " + filterWhere.join(" AND ") : ""}`,
+    [ids, ...filterParams]
+  );
+
+  return { byClass: groupAndBand(byClassRows, "groupLabel"), byStream: groupAndBand(byStreamRows, "groupLabel"), bySchool: groupAndBand(bySchoolRows, "groupLabel"), bySubject: groupAndBand(bySubjectRows, "groupLabel") };
+}
+
+/** "All 5 schools, absolute numbers and percentages" — composes the
+ * school-wise breakdowns above with counsellor counts rather than
+ * re-deriving the EAV joins a third time. */
+export async function getSchoolComparison(session, filters = {}) {
+  const children = await listChildCompaniesData(session.company_id);
+  if (!children.length) return { schools: [], totals: { totalStudents: 0, counsellorCount: 0 } };
+  const childIds = children.map((c) => c.id);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+
+  const [studentCounts] = await pool.query(
+    `SELECT l.company_id AS companyId, COUNT(*) AS total FROM leads l WHERE l.company_id IN (?) AND l.${NOT_DELETED} ${filterWhere.length ? "AND " + filterWhere.join(" AND ") : ""} GROUP BY l.company_id`,
+    [childIds, ...filterParams]
+  );
+  const [counsellorCounts] = await pool.query(`SELECT company_id AS companyId, COUNT(*) AS cnt FROM users WHERE company_id IN (?) AND is_deleted=0 AND status='active' GROUP BY company_id`, [childIds]);
+  const [gradeRows] = await pool.query(
+    `SELECT l.company_id AS companyId, cfv_predicted_grade.value AS predictedGrade FROM leads l ${singleFieldJoin("predicted_grade")} WHERE l.company_id IN (?) AND l.${NOT_DELETED} ${filterWhere.length ? "AND " + filterWhere.join(" AND ") : ""}`,
+    [childIds, ...filterParams]
+  );
+
+  const studentByCompany = new Map(studentCounts.map((r) => [r.companyId, r.total]));
+  const counsellorByCompany = new Map(counsellorCounts.map((r) => [r.companyId, r.cnt]));
+  const totalStudentsAll = studentCounts.reduce((sum, r) => sum + r.total, 0);
+
+  const schools = children.map((c) => {
+    const totalStudents = studentByCompany.get(c.id) || 0;
+    const counsellorCount = counsellorByCompany.get(c.id) || 0;
+    const gradeRowsForSchool = gradeRows.filter((r) => r.companyId === c.id);
+    return {
+      companyId: c.id,
+      schoolName: c.name,
+      totalStudents,
+      totalStudentsPct: totalStudentsAll ? Math.round((totalStudents / totalStudentsAll) * 1000) / 10 : 0,
+      counsellorCount,
+      studentToCounsellorRatio: counsellorCount ? Math.round((totalStudents / counsellorCount) * 10) / 10 : null,
+      bandDistribution: bucketStudentsByBand(gradeRowsForSchool, { extractLabel: (r) => r.predictedGrade }),
+    };
+  });
+
+  return { schools, totals: { totalStudents: totalStudentsAll, counsellorCount: counsellorCounts.reduce((sum, r) => sum + r.cnt, 0) } };
+}
+
+export async function getAggregatedCounsellorAllocation(session, filters = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+
+  const [counsellorRows] = await pool.query(
+    `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName
+     FROM users u LEFT JOIN companies co ON co.id = u.company_id
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active'`,
+    [ids]
+  );
+  const assignedWhereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, `l.assigned_to IS NOT NULL`, ...filterWhere].join(" AND ");
+  const [countRows] = await pool.query(`SELECT l.assigned_to AS userId, COUNT(*) AS cnt FROM leads l WHERE ${assignedWhereSql} GROUP BY l.assigned_to`, [ids, ...filterParams]);
+  const countByUser = new Map(countRows.map((r) => [r.userId, r.cnt]));
+
+  const counsellors = counsellorRows
+    .map((u) => ({ id: u.id, name: u.name, companyId: u.companyId, schoolName: u.schoolName, studentsAssigned: countByUser.get(u.id) || 0 }))
+    .sort((a, b) => b.studentsAssigned - a.studentsAssigned);
+  const totalStudents = counsellors.reduce((sum, c) => sum + c.studentsAssigned, 0);
+
+  return { counsellors, counsellorCount: counsellors.length, totalStudents, studentToCounsellorRatio: counsellors.length ? Math.round((totalStudents / counsellors.length) * 10) / 10 : null };
+}
+
+export async function getAggregatedCounsellorPerformance(session, { counsellorId } = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const extra = counsellorId ? "AND u.id = ?" : "";
+  const params = [ids, ids];
+  if (counsellorId) params.push(counsellorId);
+
+  const [counsellors] = await pool.query(
+    `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName,
+       COALESCE(SUM(f.status='Completed'), 0) AS sessionsCompleted,
+       COALESCE(SUM(f.status='Scheduled' AND f.scheduled_at >= NOW()), 0) AS pendingSessions,
+       COALESCE(SUM(f.status='Scheduled' AND f.scheduled_at < NOW()), 0) AS overdueSessions,
+       COUNT(DISTINCT CASE WHEN f.status='Completed' THEN f.lead_id END) AS studentsCounselled
+     FROM users u
+     LEFT JOIN companies co ON co.id = u.company_id
+     LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id IN (?)
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' ${extra}
+     GROUP BY u.id, u.name, u.company_id, co.name ORDER BY sessionsCompleted DESC`,
+    params
+  );
+  return { counsellors };
+}
+
+export async function getAggregatedWorkshopAttendanceSummary(session) {
+  const children = await listChildCompaniesData(session.company_id);
+  if (!children.length) return { bySchool: [], overall: { sessionCount: 0, invited: 0, studentsAttended: 0, parentsAttended: 0 } };
+  const childIds = children.map((c) => c.id);
+
+  const [rows] = await pool.query(
+    `SELECT ws.company_id AS companyId, co.name AS schoolName,
+       COUNT(DISTINCT ws.id) AS sessionCount,
+       COUNT(wa.id) AS invited,
+       COALESCE(SUM(wa.student_attended), 0) AS studentsAttended,
+       COALESCE(SUM(wa.parent_attended), 0) AS parentsAttended
+     FROM workshop_sessions ws
+     LEFT JOIN companies co ON co.id = ws.company_id
+     LEFT JOIN workshop_attendance wa ON wa.workshop_session_id = ws.id
+     WHERE ws.company_id IN (?) AND ws.is_deleted = 0
+     GROUP BY ws.company_id, co.name`,
+    [childIds]
+  );
+  const overall = rows.reduce(
+    (acc, r) => ({ sessionCount: acc.sessionCount + Number(r.sessionCount), invited: acc.invited + Number(r.invited), studentsAttended: acc.studentsAttended + Number(r.studentsAttended), parentsAttended: acc.parentsAttended + Number(r.parentsAttended) }),
+    { sessionCount: 0, invited: 0, studentsAttended: 0, parentsAttended: 0 }
+  );
+  return { bySchool: rows, overall };
+}
+
+export async function getAggregatedProjectMilestoneProgress(session) {
+  const ids = await aggregatedCompanyIds(session);
+  const [rows] = await pool.query(
+    `SELECT pm.company_id AS companyId, co.name AS schoolName, pm.status, COUNT(*) AS count
+     FROM project_milestones pm LEFT JOIN companies co ON co.id = pm.company_id
+     WHERE pm.company_id IN (?) AND pm.is_deleted = 0
+     GROUP BY pm.company_id, co.name, pm.status`,
+    [ids]
+  );
+  const byCompany = new Map();
+  for (const r of rows) {
+    if (!byCompany.has(r.companyId)) byCompany.set(r.companyId, { companyId: r.companyId, schoolName: r.schoolName, total: 0, pending: 0, inProgress: 0, completed: 0, delayed: 0 });
+    const entry = byCompany.get(r.companyId);
+    entry.total += r.count;
+    if (r.status === "Pending") entry.pending = r.count;
+    else if (r.status === "In Progress") entry.inProgress = r.count;
+    else if (r.status === "Completed") entry.completed = r.count;
+    else if (r.status === "Delayed") entry.delayed = r.count;
+  }
+  const schools = [...byCompany.values()].map((s) => ({ ...s, completionPct: s.total ? Math.round((s.completed / s.total) * 1000) / 10 : 0 }));
+  return { schools };
+}
+
+export async function getAggregatedProjectImpactSummary(session, filters = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+  const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
+
+  const [stageFunnel, academicProfiling, workshopSummary, milestoneProgress] = await Promise.all([
+    pool.query(`SELECT l.stage, COUNT(*) AS count FROM leads l WHERE ${whereSql} GROUP BY l.stage`, [ids, ...filterParams]).then(([r]) => r),
+    getAggregatedAcademicProfiling(session, filters),
+    getAggregatedWorkshopAttendanceSummary(session),
+    getAggregatedProjectMilestoneProgress(session),
+  ]);
+
+  const milestoneTotals = milestoneProgress.schools.reduce((acc, s) => ({ total: acc.total + s.total, completed: acc.completed + s.completed }), { total: 0, completed: 0 });
+
+  return {
+    stageFunnel,
+    totalStudents: academicProfiling.totalStudents,
+    workshopAttendanceRate: workshopSummary.overall.invited ? Math.round((workshopSummary.overall.studentsAttended / workshopSummary.overall.invited) * 1000) / 10 : 0,
+    parentAttendanceRate: workshopSummary.overall.invited ? Math.round((workshopSummary.overall.parentsAttended / workshopSummary.overall.invited) * 1000) / 10 : 0,
+    milestoneCompletionPct: milestoneTotals.total ? Math.round((milestoneTotals.completed / milestoneTotals.total) * 1000) / 10 : 0,
+  };
+}
+
+export async function getAggregatedMissingAcademicDataAlert(session) {
+  const ids = await aggregatedCompanyIds(session);
+  const [rows] = await pool.query(
+    `SELECT l.company_id AS companyId, co.name AS schoolName, COUNT(*) AS count
+     FROM leads l LEFT JOIN companies co ON co.id = l.company_id
+     ${singleFieldJoin("predicted_grade")} ${singleFieldJoin("previous_year_percentage")}
+     WHERE l.company_id IN (?) AND l.${NOT_DELETED} AND (
+       cfv_predicted_grade.value IS NULL OR cfv_predicted_grade.value = '' OR
+       cfv_previous_year_percentage.value IS NULL OR cfv_previous_year_percentage.value = '' OR
+       EXISTS (SELECT 1 FROM lead_subject_grades lsg WHERE lsg.lead_id = l.id AND lsg.is_active = 1 AND (lsg.predicted_grade IS NULL OR lsg.predicted_grade = ''))
+     )
+     GROUP BY l.company_id, co.name`,
+    [ids]
+  );
+  return { bySchool: rows, count: rows.reduce((sum, r) => sum + r.count, 0) };
+}
+
+export async function getAggregatedFollowupAlertsByCounsellor(session) {
+  const ids = await aggregatedCompanyIds(session);
+  const [counsellors] = await pool.query(
+    `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName,
+       COALESCE(SUM(f.status='Scheduled'), 0) AS pendingCount,
+       COALESCE(SUM(f.status='Scheduled' AND f.scheduled_at < NOW()), 0) AS overdueCount
+     FROM users u
+     LEFT JOIN companies co ON co.id = u.company_id
+     LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id IN (?)
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active'
+     GROUP BY u.id, u.name, u.company_id, co.name
+     HAVING pendingCount > 0
+     ORDER BY overdueCount DESC`,
+    [ids, ids]
+  );
+  const totals = counsellors.reduce((acc, c) => ({ pending: acc.pending + Number(c.pendingCount), overdue: acc.overdue + Number(c.overdueCount) }), { pending: 0, overdue: 0 });
+  return { counsellors, ...totals };
+}
+
+export async function getAggregatedIncompleteCareerPlansAlert(session) {
+  const ids = await aggregatedCompanyIds(session);
+  const [rows] = await pool.query(
+    `SELECT l.company_id AS companyId, co.name AS schoolName, COUNT(*) AS count
+     FROM leads l LEFT JOIN companies co ON co.id = l.company_id
+     ${singleFieldJoin("predicted_grade")} ${singleFieldJoin("stream")}
+     WHERE l.company_id IN (?) AND l.${NOT_DELETED} AND (
+       cfv_predicted_grade.value IS NULL OR cfv_predicted_grade.value = '' OR
+       cfv_stream.value IS NULL OR cfv_stream.value = '' OR
+       NOT EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id)
+     )
+     GROUP BY l.company_id, co.name`,
+    [ids]
+  );
+  return { bySchool: rows, count: rows.reduce((sum, r) => sum + r.count, 0) };
+}
+
+// ---------------------------------------------------------------------
+// Owner-authored Project Milestones — "apply to all schools at once",
+// exact mirror of renamePipelineStageForAllSchools/
+// addPipelineStageAtStartForAllSchools (see those for the established
+// per-school error-collection convention).
+// ---------------------------------------------------------------------
+
+export async function createProjectMilestoneForAllSchools(session, { title, description, dueDate }, actorId) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const trimmedTitle = String(title || "").trim();
+  if (!trimmedTitle) { const e = new Error("Title is required."); e.status = 400; throw e; }
+  const children = await listChildCompaniesData(session.company_id);
+  const templateKey = `milestone-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const errors = [];
+  for (const child of children) {
+    try {
+      const [[{ maxOrder }]] = await pool.query(`SELECT COALESCE(MAX(display_order), -1) AS maxOrder FROM project_milestones WHERE company_id=?`, [child.id]);
+      await pool.query(
+        `INSERT INTO project_milestones (company_id, template_key, title, description, due_date, display_order, created_by, updated_by) VALUES (?,?,?,?,?,?,?,?)`,
+        [child.id, templateKey, trimmedTitle, description || null, dueDate || null, Number(maxOrder) + 1, actorId, actorId]
+      );
+    } catch (err) { errors.push({ companyId: child.id, name: child.name, message: err.message }); }
+  }
+  return { templateKey, errors };
+}
+
+export async function updateProjectMilestoneTemplateForAllSchools(session, templateKey, { title, description, dueDate }, actorId) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const ids = await aggregatedCompanyIds(session);
+  const trimmedTitle = String(title || "").trim();
+  if (!trimmedTitle) { const e = new Error("Title is required."); e.status = 400; throw e; }
+  await pool.query(
+    `UPDATE project_milestones SET title=?, description=?, due_date=?, updated_by=? WHERE template_key=? AND company_id IN (?)`,
+    [trimmedTitle, description || null, dueDate || null, actorId, templateKey, ids]
+  );
+}
+
+export async function deleteProjectMilestoneTemplateForAllSchools(session, templateKey, actorId) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const ids = await aggregatedCompanyIds(session);
+  await pool.query(`UPDATE project_milestones SET is_deleted=1, updated_by=? WHERE template_key=? AND company_id IN (?)`, [actorId, templateKey, ids]);
+}
+
+/** Representative-school read (same assumption as getUniformPipelineStages)
+ * for the Settings > Schools milestones-authoring UI's own list — every
+ * school's own template-sourced milestones are identical until a school's
+ * own Principal edits their row's status, which this read never shows
+ * (status itself is intentionally per-school, read via each school's own
+ * listProjectMilestones instead). */
+export async function getUniformProjectMilestones(session) {
+  if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
+  const children = await listChildCompaniesData(session.company_id);
+  if (!children.length) return [];
+  const [rows] = await pool.query(
+    `SELECT id, template_key, title, description, due_date FROM project_milestones WHERE company_id=? AND is_deleted=0 ORDER BY display_order ASC, id ASC`,
+    [children[0].id]
+  );
+  return rows;
 }
