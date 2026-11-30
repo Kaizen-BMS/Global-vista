@@ -20,10 +20,12 @@ import { getWorkshopAttendanceSummary } from "@/lib/modules/crm/actions/workshop
 import { getProjectMilestoneSummary } from "@/lib/modules/crm/actions/projectMilestones";
 import ForbiddenState from "@/components/shared/ForbiddenState";
 import InsightsFilterBar from "@/components/workspace/analytics/InsightsFilterBar";
+import InsightsTabs from "@/components/workspace/analytics/InsightsTabs";
 import { Kpi } from "@/components/workspace/dashboard/KpiGrid";
 import DynamicAnalyticsCharts from "@/components/workspace/analytics/DynamicAnalyticsCharts";
 import AlertsPanel from "@/components/workspace/analytics/AlertsPanel";
-import InsightsExportButtons from "@/components/workspace/analytics/InsightsExportButtons";
+import InsightsExportButtons, { INSIGHTS_PRINT_SECTIONS } from "@/components/workspace/analytics/InsightsExportButtons";
+import { PrintSelectionProvider } from "@/components/workspace/analytics/PrintSelectionContext";
 
 export default async function InsightsPage({ searchParams }) {
   const session = await getSession();
@@ -72,55 +74,61 @@ export default async function InsightsPage({ searchParams }) {
   const classField = customFields.find((f) => f.field_key === "class");
   const streamField = customFields.find((f) => f.field_key === "stream");
 
+  const printSections = isOwner ? INSIGHTS_PRINT_SECTIONS : INSIGHTS_PRINT_SECTIONS.filter((s) => s.key !== "schoolComparison");
+
   return (
-    <div>
-      {/* Wide comparison tables need the extra width — scoped to this page only, doesn't touch other Print/PDF buttons in the app. */}
-      <style>{"@media print { @page { size: landscape; } }"}</style>
-      <div className="flex items-center justify-between mb-1 flex-wrap gap-3">
-        <h1 className="text-xl font-semibold text-foreground">Project UDAAN Insights</h1>
-        <InsightsExportButtons />
+    <PrintSelectionProvider>
+      <div>
+        {/* Wide comparison tables need the extra width — scoped to this page only, doesn't touch other Print/PDF buttons in the app. */}
+        <style>{"@media print { @page { size: landscape; } }"}</style>
+        <div className="flex items-center justify-between mb-1 flex-wrap gap-3">
+          <h1 className="text-xl font-semibold text-foreground">Project UDAAN Insights</h1>
+          <InsightsExportButtons isOwner={isOwner} sections={printSections} />
+        </div>
+        <p className="text-muted-foreground text-sm mb-6">
+          {isOwner ? "Student demographics, academic profiling, counsellor performance, workshops, and milestones — combined across every school." : "Student demographics, academic profiling, counsellor performance, workshops, and milestones for your school."}
+        </p>
+
+        <InsightsTabs />
+
+        <InsightsFilterBar
+          isOwner={isOwner}
+          schools={schoolsOverview?.schools || []}
+          classOptions={classField?.options || []}
+          streamOptions={streamField?.options || []}
+          counsellors={counsellorsResult?.users || []}
+          stages={stages}
+        />
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-6">
+          {isOwner && <Kpi label="Total Schools" value={schoolsOverview?.schools?.length || 0} icon="building" accent="purple" href="/workspace/settings/schools" />}
+          <Kpi label="Total Students" value={demographics.total} icon="contact" accent="indigo" />
+          <Kpi label="Counsellors" value={counsellorAllocation.counsellorCount} icon="users" accent="blue" />
+          <Kpi label="Student : Counsellor" value={counsellorAllocation.studentToCounsellorRatio ?? "—"} icon="network" accent="neutral" />
+          <Kpi label="Unallocated" value={counsellorAllocation.unallocated ?? 0} icon="sparkles" accent={(counsellorAllocation.unallocated || 0) > 0 ? "yellow" : "neutral"} />
+          <Kpi label="Milestone Completion" value={`${impact.milestoneCompletionPct}%`} icon="badge" accent="green" />
+        </div>
+
+        <AlertsPanel
+          missingAcademicCount={missingAcademicAlert.count}
+          followupAlerts={followupAlerts}
+          incompleteCareerPlansCount={incompleteCareerPlansAlert.count}
+          isOwner={isOwner}
+        />
+
+        <DynamicAnalyticsCharts
+          isOwner={isOwner}
+          demographics={demographics}
+          profiling={profiling}
+          comparison={comparison}
+          counsellorAllocation={counsellorAllocation}
+          counsellorPerformance={counsellorPerformance}
+          impact={impact}
+          workshopSummary={workshopSummary}
+          milestoneSummary={milestoneSummary}
+          schoolComparison={schoolComparison}
+        />
       </div>
-      <p className="text-muted-foreground text-sm mb-6">
-        {isOwner ? "Student demographics, academic profiling, counsellor performance, workshops, and milestones — combined across every school." : "Student demographics, academic profiling, counsellor performance, workshops, and milestones for your school."}
-      </p>
-
-      <InsightsFilterBar
-        isOwner={isOwner}
-        schools={schoolsOverview?.schools || []}
-        classOptions={classField?.options || []}
-        streamOptions={streamField?.options || []}
-        counsellors={counsellorsResult?.users || []}
-        stages={stages}
-      />
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-6">
-        {isOwner && <Kpi label="Total Schools" value={schoolsOverview?.schools?.length || 0} icon="building" accent="purple" href="/workspace/settings/schools" />}
-        <Kpi label="Total Students" value={demographics.total} icon="contact" accent="indigo" />
-        <Kpi label="Counsellors" value={counsellorAllocation.counsellorCount} icon="users" accent="blue" />
-        <Kpi label="Student : Counsellor" value={counsellorAllocation.studentToCounsellorRatio ?? "—"} icon="network" accent="neutral" />
-        <Kpi label="Unallocated" value={counsellorAllocation.unallocated ?? 0} icon="sparkles" accent={(counsellorAllocation.unallocated || 0) > 0 ? "yellow" : "neutral"} />
-        <Kpi label="Milestone Completion" value={`${impact.milestoneCompletionPct}%`} icon="badge" accent="green" />
-      </div>
-
-      <AlertsPanel
-        missingAcademicCount={missingAcademicAlert.count}
-        followupAlerts={followupAlerts}
-        incompleteCareerPlansCount={incompleteCareerPlansAlert.count}
-        isOwner={isOwner}
-      />
-
-      <DynamicAnalyticsCharts
-        isOwner={isOwner}
-        demographics={demographics}
-        profiling={profiling}
-        comparison={comparison}
-        counsellorAllocation={counsellorAllocation}
-        counsellorPerformance={counsellorPerformance}
-        impact={impact}
-        workshopSummary={workshopSummary}
-        milestoneSummary={milestoneSummary}
-        schoolComparison={schoolComparison}
-      />
-    </div>
+    </PrintSelectionProvider>
   );
 }

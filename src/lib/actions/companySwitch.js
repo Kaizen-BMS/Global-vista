@@ -11,6 +11,7 @@ import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { singleFieldJoin, buildAnalyticsFilterSql } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
+import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
 
 // The permanent super-admin account can always switch (unchanged default);
 // any other role can be granted the same ability via the "Switch to Child
@@ -1064,4 +1065,151 @@ export async function getUniformProjectMilestones(session) {
     [children[0].id]
   );
   return rows;
+}
+
+// ---------------------------------------------------------------------
+// Daily Summary / Monthly MSR — Owner (combined, or one school via
+// schoolId) counterparts of periodicReports.js. Live-calculated, same
+// date/month SQL shape as the single-company versions, just IN (ids)
+// instead of a single company_id, with schoolId narrowing additively
+// (an invalid/unauthorized id safely yields zero rows, never a security
+// hole — same reasoning buildAnalyticsFilterSql's schoolId documents).
+// ---------------------------------------------------------------------
+
+export async function getAggregatedDailySummaryReport(session, { date, schoolId } = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { expr, param, isToday } = resolveDateFilter(date);
+  const scopeSql = schoolId ? "AND x.company_id = ?" : "";
+  const scopeParam = schoolId ? [schoolId] : [];
+  const p = (...extra) => (param !== null ? [...extra, param, ...scopeParam] : [...extra, ...scopeParam]);
+
+  const [
+    [[{ newStudents }]],
+    [[{ sessionsCompleted }]],
+    [[{ sessionsScheduled }]],
+    [[{ workshopsHeld }]],
+    [[attendance]],
+    [[{ milestonesCompleted }]],
+    [[{ academicDataUpdates }]],
+  ] = await Promise.all([
+    pool.query(`SELECT COUNT(*) AS newStudents FROM leads x WHERE x.company_id IN (?) AND x.${NOT_DELETED} AND DATE(x.created_at) = ${expr} ${scopeSql}`, p(ids)),
+    pool.query(`SELECT COUNT(*) AS sessionsCompleted FROM lead_followups x WHERE x.company_id IN (?) AND x.status = 'Completed' AND DATE(COALESCE(x.completed_at, x.scheduled_at)) = ${expr} ${scopeSql}`, p(ids)),
+    pool.query(`SELECT COUNT(*) AS sessionsScheduled FROM lead_followups x WHERE x.company_id IN (?) AND DATE(x.scheduled_at) = ${expr} ${scopeSql}`, p(ids)),
+    pool.query(`SELECT COUNT(*) AS workshopsHeld FROM workshop_sessions x WHERE x.company_id IN (?) AND x.is_deleted = 0 AND DATE(x.scheduled_at) = ${expr} ${scopeSql}`, p(ids)),
+    pool.query(
+      `SELECT COUNT(*) AS invited, COALESCE(SUM(x.student_attended), 0) AS studentsAttended, COALESCE(SUM(x.parent_attended), 0) AS parentsAttended
+       FROM workshop_attendance x WHERE x.company_id IN (?) AND DATE(x.recorded_at) = ${expr} ${scopeSql}`,
+      p(ids)
+    ),
+    pool.query(`SELECT COUNT(*) AS milestonesCompleted FROM project_milestones x WHERE x.company_id IN (?) AND x.is_deleted = 0 AND DATE(x.completed_at) = ${expr} ${scopeSql}`, p(ids)),
+    pool.query(
+      `SELECT COUNT(DISTINCT lead_id) AS academicDataUpdates FROM (
+         SELECT v.lead_id, f.company_id FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id
+           WHERE f.company_id IN (?) AND f.field_key IN ('predicted_grade', 'previous_year_percentage') AND DATE(v.updated_at) = ${expr}
+         UNION
+         SELECT lsg.lead_id, lsg.company_id FROM lead_subject_grades lsg WHERE lsg.company_id IN (?) AND DATE(lsg.updated_at) = ${expr}
+       ) x WHERE 1=1 ${scopeSql}`,
+      param !== null ? [ids, param, ids, param, ...scopeParam] : [ids, ids, ...scopeParam]
+    ),
+  ]);
+
+  const alerts = isToday
+    ? await (async () => {
+        const [missingAcademicAlert, followupAlerts, incompleteCareerPlansAlert] = await Promise.all([
+          getAggregatedMissingAcademicDataAlert(session),
+          getAggregatedFollowupAlertsByCounsellor(session),
+          getAggregatedIncompleteCareerPlansAlert(session),
+        ]);
+        if (!schoolId) return { missingAcademicCount: missingAcademicAlert.count, followupAlerts, incompleteCareerPlansCount: incompleteCareerPlansAlert.count };
+        // Narrow each whole-aggregate alert down to just the selected school.
+        const missingForSchool = missingAcademicAlert.bySchool.filter((r) => String(r.companyId) === String(schoolId));
+        const careerForSchool = incompleteCareerPlansAlert.bySchool.filter((r) => String(r.companyId) === String(schoolId));
+        const counsellorsForSchool = followupAlerts.counsellors.filter((c) => String(c.companyId) === String(schoolId));
+        const scopedFollowupTotals = counsellorsForSchool.reduce((acc, c) => ({ pending: acc.pending + Number(c.pendingCount), overdue: acc.overdue + Number(c.overdueCount) }), { pending: 0, overdue: 0 });
+        return {
+          missingAcademicCount: missingForSchool.reduce((sum, r) => sum + r.count, 0),
+          followupAlerts: { counsellors: counsellorsForSchool, ...scopedFollowupTotals },
+          incompleteCareerPlansCount: careerForSchool.reduce((sum, r) => sum + r.count, 0),
+        };
+      })()
+    : null;
+
+  return {
+    date: isToday ? new Date().toISOString().slice(0, 10) : date,
+    isToday,
+    newStudents, sessionsCompleted, sessionsScheduled, workshopsHeld, milestonesCompleted, academicDataUpdates,
+    workshopAttendance: attendance,
+    alerts,
+  };
+}
+
+export async function getAggregatedMonthlyMsrReport(session, { year, month, schoolId } = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const now = new Date();
+  const y = Number(year) || now.getFullYear();
+  const m = Number(month) || now.getMonth() + 1;
+  const scopeSql = schoolId ? "AND x.company_id = ?" : "";
+  const scopeParam = schoolId ? [schoolId] : [];
+
+  const [
+    [[{ newStudents }]],
+    [[{ sessionsCompleted }]],
+    [[{ sessionsScheduled }]],
+    [[workshops]],
+    [[{ milestonesCompleted }]],
+    [[{ academicDataUpdates }]],
+    [counsellors],
+    academicProfiling, counsellorAllocation, milestoneProgress,
+  ] = await Promise.all([
+    pool.query(`SELECT COUNT(*) AS newStudents FROM leads x WHERE x.company_id IN (?) AND x.${NOT_DELETED} AND YEAR(x.created_at) = ? AND MONTH(x.created_at) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
+    pool.query(`SELECT COUNT(*) AS sessionsCompleted FROM lead_followups x WHERE x.company_id IN (?) AND x.status = 'Completed' AND YEAR(COALESCE(x.completed_at, x.scheduled_at)) = ? AND MONTH(COALESCE(x.completed_at, x.scheduled_at)) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
+    pool.query(`SELECT COUNT(*) AS sessionsScheduled FROM lead_followups x WHERE x.company_id IN (?) AND YEAR(x.scheduled_at) = ? AND MONTH(x.scheduled_at) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
+    pool.query(
+      `SELECT COUNT(DISTINCT ws.id) AS sessionCount, COUNT(wa.id) AS invited,
+         COALESCE(SUM(wa.student_attended), 0) AS studentsAttended, COALESCE(SUM(wa.parent_attended), 0) AS parentsAttended
+       FROM workshop_sessions ws LEFT JOIN workshop_attendance wa ON wa.workshop_session_id = ws.id
+       WHERE ws.company_id IN (?) AND ws.is_deleted = 0 AND YEAR(ws.scheduled_at) = ? AND MONTH(ws.scheduled_at) = ? ${schoolId ? "AND ws.company_id = ?" : ""}`,
+      [ids, y, m, ...scopeParam]
+    ),
+    pool.query(`SELECT COUNT(*) AS milestonesCompleted FROM project_milestones x WHERE x.company_id IN (?) AND x.is_deleted = 0 AND YEAR(x.completed_at) = ? AND MONTH(x.completed_at) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
+    pool.query(
+      `SELECT COUNT(DISTINCT lead_id) AS academicDataUpdates FROM (
+         SELECT v.lead_id, f.company_id FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id
+           WHERE f.company_id IN (?) AND f.field_key IN ('predicted_grade', 'previous_year_percentage') AND YEAR(v.updated_at) = ? AND MONTH(v.updated_at) = ?
+         UNION
+         SELECT lsg.lead_id, lsg.company_id FROM lead_subject_grades lsg WHERE lsg.company_id IN (?) AND YEAR(lsg.updated_at) = ? AND MONTH(lsg.updated_at) = ?
+       ) x WHERE 1=1 ${scopeSql}`,
+      [ids, y, m, ids, y, m, ...scopeParam]
+    ),
+    pool.query(
+      `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName,
+         COALESCE(SUM(f.status = 'Completed' AND YEAR(COALESCE(f.completed_at, f.scheduled_at)) = ? AND MONTH(COALESCE(f.completed_at, f.scheduled_at)) = ?), 0) AS sessionsCompleted
+       FROM users u LEFT JOIN companies co ON co.id = u.company_id
+       LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id IN (?)
+       WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' ${schoolId ? "AND u.company_id = ?" : ""}
+       GROUP BY u.id, u.name, u.company_id, co.name ORDER BY sessionsCompleted DESC`,
+      [y, m, ids, ids, ...scopeParam]
+    ),
+    getAggregatedAcademicProfiling(session, schoolId ? { schoolId } : {}),
+    getAggregatedCounsellorAllocation(session, schoolId ? { schoolId } : {}),
+    getAggregatedProjectMilestoneProgress(session),
+  ]);
+
+  const scopedMilestones = schoolId ? milestoneProgress.schools.filter((s) => String(s.companyId) === String(schoolId)) : milestoneProgress.schools;
+  const milestoneTotals = scopedMilestones.reduce((acc, s) => ({ total: acc.total + s.total, completed: acc.completed + s.completed }), { total: 0, completed: 0 });
+
+  return {
+    year: y, month: m,
+    newStudents, sessionsCompleted, sessionsScheduled, milestonesCompleted, academicDataUpdates,
+    workshops,
+    counsellors,
+    currentStanding: {
+      totalStudents: academicProfiling.totalStudents,
+      bandDistribution: academicProfiling.byPredictedGrade,
+      counsellorCount: counsellorAllocation.counsellorCount,
+      studentToCounsellorRatio: counsellorAllocation.studentToCounsellorRatio,
+      unallocated: counsellorAllocation.unallocated,
+      milestoneCompletionPct: milestoneTotals.total ? Math.round((milestoneTotals.completed / milestoneTotals.total) * 1000) / 10 : 0,
+    },
+  };
 }
