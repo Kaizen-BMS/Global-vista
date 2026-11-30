@@ -3,6 +3,7 @@ import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { getVisibleLeadFilter } from "@/lib/modules/crm/rls";
 import { uploadFile, getFileUrl, deleteFile } from "@/lib/services/StorageService";
+import { syncLeadSubjectsFromText } from "@/lib/modules/crm/actions/leadSubjectGrades";
 
 const CUSTOM_FIELD_FILE_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -228,6 +229,7 @@ export async function saveLeadCustomFieldValues(session, leadId, values, actorId
     if (missing.length) { const e = new Error(`Missing required field(s): ${missing.map((f) => f.label).join(", ")}`); e.status = 400; throw e; }
   }
 
+  let newSubjectsText; // undefined = subjects field wasn't part of this save at all
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -235,6 +237,7 @@ export async function saveLeadCustomFieldValues(session, leadId, values, actorId
       const field = fieldsById.get(String(rawFieldId));
       if (!field) continue; // not this company's / not active — ignore silently, never trust the client
       const value = rawValue === undefined || rawValue === null ? "" : Array.isArray(rawValue) ? JSON.stringify(rawValue) : String(rawValue);
+      if (field.field_key === "subjects") newSubjectsText = value;
       if (!value.trim()) {
         await conn.query(`DELETE FROM lead_custom_field_values WHERE lead_id=? AND custom_field_id=? AND company_id=?`, [leadId, field.id, session.company_id]);
         continue;
@@ -247,6 +250,11 @@ export async function saveLeadCustomFieldValues(session, leadId, values, actorId
     }
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
+
+  // Keep lead_subject_grades in sync with the free-text "Subjects" field
+  // whenever it's part of this save — covers every entry path (Lead form,
+  // Bulk Edit, GVE's aggregated write) through this one shared function.
+  if (newSubjectsText !== undefined) await syncLeadSubjectsFromText(session, leadId, newSubjectsText, actorId);
 
   await logActivity({ userId: actorId, module: "leads", action: "custom_fields_update", entityType: "lead", entityId: leadId, companyId: session.company_id, description: `Updated custom field values for lead #${leadId}` });
 }

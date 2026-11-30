@@ -9,8 +9,21 @@ import { isSuperAdmin, getRolePermissionSlugs } from "@/lib/helpers/permissions"
 // saw zero leads — including leads assigned directly to them). Driving
 // this off the actual leads.view permission grant instead means it works
 // for every role, including ones created after this code was written.
+// "principal" joins the hardcoded list below for a different reason than
+// "admin"/"management" are there historically — not a regression of the
+// lesson above. Unlike "Sales Manager" (a company's own custom-created
+// role, unpredictable slug), "principal" is a FIXED slug this codebase
+// itself seeds for every school (provisioning.js's schoolRoles) and is
+// never user-renameable at the slug level — only its display `name` is
+// (confirmed live: company 32 renamed the role to "School Principal" but
+// its slug is still exactly "principal"). The seeded principalPerms only
+// ever grant leads.view, which the branch below would otherwise restrict
+// to assigned-to-them-or-unassigned — wrong for a Principal, who needs
+// their whole school's leads visible, same as the Company Owner account
+// that's *also* informally called "Principal" (see roleDisplay.js) and
+// already gets full visibility via isSuperAdmin.
 export async function getVisibleLeadFilter(session) {
-  if (isSuperAdmin(session) || session.role_slug === "admin" || session.role_slug === "management") {
+  if (isSuperAdmin(session) || ["admin", "management", "principal"].includes(session.role_slug)) {
     return { where: "l.company_id = ?", params: [session.company_id] };
   }
 
@@ -27,5 +40,5 @@ export async function getVisibleLeadFilter(session) {
 }
 
 export function canViewAllRecords(session) {
-  return isSuperAdmin(session) || ["admin", "management"].includes(session.role_slug);
+  return isSuperAdmin(session) || ["admin", "management", "principal"].includes(session.role_slug);
 }

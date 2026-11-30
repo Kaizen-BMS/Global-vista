@@ -7,6 +7,7 @@ import { logActivity } from "@/lib/activityLog";
 import { createNotification } from "@/lib/actions/notifications";
 import { hasGstinColumn } from "@/lib/db/schemaFlags";
 import { normalizeGstin } from "@/lib/helpers/gstin";
+import { PREDICTED_GRADE_OPTIONS } from "@/lib/modules/crm/constants/academicBands";
 
 /**
  * =====================================================================
@@ -483,7 +484,7 @@ export async function provisionCompany(input, operatorId) {
         { key: "academic_year", label: "Academic Year", type: "select", options: ["2026-27"], required: false },
         {
           key: "predicted_grade", label: "Predicted Grade", type: "select",
-          options: ["A+ (Above 90%)", "A (Above 80% to 90%)", "B+ (Above 70% to 80%)", "B (Above 60% to 70%)", "C+ (Above 50% to 60%)", "C (Above 40% to 50%)", "D (33% to 40%)", "E (Below 33%)"],
+          options: PREDICTED_GRADE_OPTIONS,
           required: false,
         },
         { key: "previous_year_percentage", label: "Previous Year Percentage", type: "text", options: null, required: false },
@@ -520,8 +521,9 @@ export async function provisionCompany(input, operatorId) {
       const counsellorPerms = [
         "dashboard.view", "leads.view", "leads.create", "leads.update", "leads.notes.manage",
         "leads.followups.manage", "leads.tasks.manage", "leads.calls.make", "leads.calls.view", "leads.documents.manage",
+        "workshops.manage",
       ];
-      const chairPerms = [...counsellorPerms, "leads.assign", "leads.export", "leads.delete", "users.view", "activity_logs.view"];
+      const chairPerms = [...counsellorPerms, "leads.assign", "leads.export", "leads.delete", "users.view", "activity_logs.view", "reports.insights.view"];
       const principalPerms = [...chairPerms, "users.manage", "users.unlock", "employee_documents.manage", "settings.manage"];
 
       const schoolRoles = [
