@@ -110,8 +110,16 @@ export function PerformanceComparisonTables({ comparison }) {
   );
 }
 
+/** Stable color per class label across every counsellor's bar, so "11th" is
+ * always the same color whichever counsellor it appears under. */
+function colorForClassLabel(label, labelOrder) {
+  const idx = labelOrder.indexOf(label);
+  return COLORS[(idx < 0 ? labelOrder.length : idx) % COLORS.length];
+}
+
 export function CounsellorAllocationBars({ allocation, isOwner }) {
   const max = Math.max(1, ...allocation.counsellors.map((c) => c.studentsAssigned));
+  const labelOrder = [...new Set(allocation.counsellors.flatMap((c) => (c.byClass || []).map((b) => b.label)))].sort();
   return (
     <div className="bg-card border border-border rounded-xl p-4 mb-4 print:break-inside-avoid">
       <div className="flex items-center justify-between mb-3">
@@ -121,16 +129,33 @@ export function CounsellorAllocationBars({ allocation, isOwner }) {
           {allocation.studentToCounsellorRatio != null && <> · ratio {allocation.studentToCounsellorRatio}:1</>}
         </p>
       </div>
+      {labelOrder.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-3">
+          {labelOrder.map((label) => (
+            <span key={label} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: colorForClassLabel(label, labelOrder) }} /> {label}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="space-y-2">
-        {allocation.counsellors.map((c) => (
-          <div key={c.id} className="flex items-center gap-3">
-            <span className="w-32 shrink-0 truncate text-xs text-foreground">{c.name}{isOwner && c.schoolName ? ` · ${c.schoolName}` : ""}</span>
-            <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
-              <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${(c.studentsAssigned / max) * 100}%` }} />
+        {allocation.counsellors.map((c) => {
+          const segments = (c.byClass || []).slice().sort((a, b) => labelOrder.indexOf(a.label) - labelOrder.indexOf(b.label));
+          const breakdown = segments.map((b) => `${b.label}: ${b.count}`).join(", ");
+          return (
+            <div key={c.id} className="flex items-center gap-3" title={breakdown || undefined}>
+              <span className="w-32 shrink-0 truncate text-xs text-foreground">{c.name}{isOwner && c.schoolName ? ` · ${c.schoolName}` : ""}</span>
+              <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden flex">
+                {segments.length > 0
+                  ? segments.map((b) => (
+                      <div key={b.label} className="h-full" style={{ width: `${(b.count / max) * 100}%`, background: colorForClassLabel(b.label, labelOrder) }} />
+                    ))
+                  : <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${(c.studentsAssigned / max) * 100}%` }} />}
+              </div>
+              <span className="w-28 shrink-0 text-right text-xs tabular-nums text-muted-foreground truncate">{c.studentsAssigned}{breakdown ? ` (${breakdown})` : ""}</span>
             </div>
-            <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{c.studentsAssigned}</span>
-          </div>
-        ))}
+          );
+        })}
         {allocation.counsellors.length === 0 && <p className="text-muted-foreground text-xs">No active counsellors yet.</p>}
       </div>
     </div>
