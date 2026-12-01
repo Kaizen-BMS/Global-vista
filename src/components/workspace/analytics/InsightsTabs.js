@@ -8,13 +8,13 @@ const TABS = [
   { href: "/workspace/reports/insights/monthly", label: "Monthly MSR" },
 ];
 
-/** Carries the Owner-only schoolId param across tabs, since "view this one
- * school separately" should stick as you move between Overview/Daily/Monthly. */
+/** Carries the Owner-only schoolIds param across tabs, since "view these
+ * schools separately" should stick as you move between Overview/Daily/Monthly. */
 export default function InsightsTabs() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const schoolId = searchParams.get("schoolId");
-  const qs = schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : "";
+  const schoolIds = searchParams.get("schoolIds");
+  const qs = schoolIds ? `?schoolIds=${encodeURIComponent(schoolIds)}` : "";
 
   return (
     <div className="flex items-center gap-1 mb-5 border-b border-border print:hidden">

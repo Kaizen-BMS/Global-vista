@@ -15,6 +15,13 @@ import { getProjectMilestoneSummary } from "@/lib/modules/crm/actions/projectMil
  * every other counsellor's own leads on the regular Students list.
  */
 
+// A school's own Company-Owner account and the literal seeded "principal"
+// role are both leadership, not frontline counselling staff — client
+// feedback: the Counsellor Allocation/Performance views must not count the
+// Principal as "a counsellor". Career Counselling Chair is unaffected (not
+// flagged, and chairs do conduct sessions in these schools).
+export const NON_COUNSELLOR_ROLE_SLUGS = ["super-admin", "principal"];
+
 // Hardcoded field_key, never user input — same safety reasoning
 // buildInlineCustomFieldSql (leads.js) documents for the identical pattern.
 export function singleFieldJoin(fieldKey) {
@@ -52,15 +59,23 @@ export function buildAnalyticsFilterSql(filters = {}) {
     where.push(`l.stage = ?`);
     params.push(filters.stageValue);
   }
-  // Owner-only "School" filter — additive on top of the caller's own
-  // `company_id IN (ids)` base condition (aggregatedCompanyIds already
-  // validated), so an invalid id here just yields zero rows, never a
-  // security hole.
-  if (filters.schoolId) {
-    where.push(`l.company_id = ?`);
-    params.push(filters.schoolId);
+  // Owner-only "School" filter (multi-select) — additive on top of the
+  // caller's own `company_id IN (ids)` base condition (aggregatedCompanyIds
+  // already validated), so an invalid/unauthorized id here just yields zero
+  // rows for that id, never a security hole.
+  if (filters.schoolIds?.length) {
+    where.push(`l.company_id IN (?)`);
+    params.push(filters.schoolIds);
   }
   return { where, params };
+}
+
+/** Same Owner-only multi-school scoping as buildAnalyticsFilterSql, for the
+ * handful of queries that aren't keyed off `leads` (counsellor/workshop/
+ * milestone tables use their own alias, not `l`). */
+export function schoolScopeSql(filters, alias) {
+  if (filters.schoolIds?.length) return { sql: `AND ${alias}.company_id IN (?)`, params: [filters.schoolIds] };
+  return { sql: "", params: [] };
 }
 
 function groupAndBand(rows, groupKey, { valueKey, percentageKey } = {}) {
@@ -149,23 +164,40 @@ export async function getAcademicPerformanceComparison(session, filters = {}) {
   };
 }
 
-/** Every active user in this company doubles as "a counsellor" here —
- * same no-role-filtering choice the existing getTeamPerformance/
- * getTeamPerformanceByStream (dashboard.js) already make. */
+/** Every active user in this company doubles as "a counsellor" here, EXCEPT
+ * the Principal/Company-Owner (see NON_COUNSELLOR_ROLE_SLUGS) — client
+ * feedback: the Principal showing up with "0 students" in this chart was
+ * confusing since they aren't a counsellor at all. Also breaks each
+ * counsellor's allocation down by class (11th/12th/...), since knowing
+ * *how* the student count is split was the other piece of that feedback. */
 export async function getCounsellorAllocation(session, filters = {}) {
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
 
   const [counsellorRows] = await pool.query(
-    `SELECT id, name FROM users WHERE company_id = ? AND is_deleted = 0 AND status = 'active'`,
-    [session.company_id]
+    `SELECT u.id, u.name FROM users u LEFT JOIN roles r ON r.id = u.role_id
+     WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?))`,
+    [session.company_id, NON_COUNSELLOR_ROLE_SLUGS]
   );
   const assignedWhereSql = [`l.company_id = ?`, `l.${NOT_DELETED}`, `l.assigned_to IS NOT NULL`, ...filterWhere].join(" AND ");
   const [countRows] = await pool.query(
     `SELECT l.assigned_to AS userId, COUNT(*) AS cnt FROM leads l WHERE ${assignedWhereSql} GROUP BY l.assigned_to`,
     [session.company_id, ...filterParams]
   );
+  const [classRows] = await pool.query(
+    `SELECT l.assigned_to AS userId, COALESCE(cfv_class.value, 'Not Set') AS label, COUNT(*) AS count
+     FROM leads l ${singleFieldJoin("class")} WHERE ${assignedWhereSql}
+     GROUP BY l.assigned_to, COALESCE(cfv_class.value, 'Not Set')`,
+    [session.company_id, ...filterParams]
+  );
   const countByUser = new Map(countRows.map((r) => [r.userId, r.cnt]));
-  const counsellors = counsellorRows.map((u) => ({ id: u.id, name: u.name, studentsAssigned: countByUser.get(u.id) || 0 }));
+  const classByUser = new Map();
+  for (const r of classRows) {
+    if (!classByUser.has(r.userId)) classByUser.set(r.userId, []);
+    classByUser.get(r.userId).push({ label: r.label, count: r.count });
+  }
+  const counsellors = counsellorRows.map((u) => ({
+    id: u.id, name: u.name, studentsAssigned: countByUser.get(u.id) || 0, byClass: classByUser.get(u.id) || [],
+  }));
   const totalStudents = counsellors.reduce((sum, c) => sum + c.studentsAssigned, 0);
   const counsellorCount = counsellors.length;
 
@@ -187,7 +219,7 @@ export async function getCounsellorAllocation(session, filters = {}) {
  * the session itself should stay attributed to whoever conducted it. */
 export async function getCounsellorPerformance(session, { counsellorId } = {}) {
   const extra = counsellorId ? "AND u.id = ?" : "";
-  const params = [session.company_id, session.company_id];
+  const params = [session.company_id, session.company_id, NON_COUNSELLOR_ROLE_SLUGS];
   if (counsellorId) params.push(counsellorId);
 
   const [counsellors] = await pool.query(
@@ -197,8 +229,9 @@ export async function getCounsellorPerformance(session, { counsellorId } = {}) {
        COALESCE(SUM(f.status='Scheduled' AND f.scheduled_at < NOW()), 0) AS overdueSessions,
        COUNT(DISTINCT CASE WHEN f.status='Completed' THEN f.lead_id END) AS studentsCounselled
      FROM users u
+     LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id = ?
-     WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active' ${extra}
+     WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?)) ${extra}
      GROUP BY u.id, u.name ORDER BY sessionsCompleted DESC`,
     params
   );

@@ -46,7 +46,7 @@ export default async function InsightsPage({ searchParams }) {
     counsellorId: sp?.counsellorId || null,
     stageValue: sp?.stage || null,
   };
-  if (isOwner && sp?.schoolId) filters.schoolId = sp.schoolId;
+  if (isOwner && sp?.schoolIds) filters.schoolIds = String(sp.schoolIds).split(",").filter(Boolean);
 
   const [
     demographics, profiling, comparison, counsellorAllocation, counsellorPerformance, impact,
@@ -58,7 +58,7 @@ export default async function InsightsPage({ searchParams }) {
     isOwner ? getAggregatedAcademicProfiling(session, filters) : getAcademicProfiling(session, filters),
     isOwner ? getAggregatedAcademicPerformanceComparison(session, filters) : getAcademicPerformanceComparison(session, filters),
     isOwner ? getAggregatedCounsellorAllocation(session, filters) : getCounsellorAllocation(session, filters),
-    isOwner ? getAggregatedCounsellorPerformance(session, { counsellorId: filters.counsellorId }) : getCounsellorPerformance(session, { counsellorId: filters.counsellorId }),
+    isOwner ? getAggregatedCounsellorPerformance(session, { counsellorId: filters.counsellorId, schoolIds: filters.schoolIds }) : getCounsellorPerformance(session, { counsellorId: filters.counsellorId }),
     isOwner ? getAggregatedProjectImpactSummary(session, filters) : getProjectImpactSummary(session, filters),
     isOwner ? getAggregatedMissingAcademicDataAlert(session) : getMissingAcademicDataAlert(session),
     isOwner ? getAggregatedFollowupAlertsByCounsellor(session) : getFollowupAlertsByCounsellor(session),

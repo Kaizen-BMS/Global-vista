@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { SlidersHorizontal, X } from "lucide-react";
 import { PREDICTED_GRADE_OPTIONS } from "@/lib/modules/crm/constants/academicBands";
+import MultiSchoolSelect from "@/components/workspace/analytics/MultiSchoolSelect";
 
 /**
  * School (Owner-only) / Class / Stream / Academic Performance Band /
@@ -22,17 +23,15 @@ export default function InsightsFilterBar({ isOwner = false, schools = [], class
     router.push(`${pathname}?${params.toString()}`);
   }
 
-  const hasAnyFilter = ["schoolId", "class", "stream", "band", "counsellorId", "stage"].some((k) => searchParams.get(k));
+  const hasAnyFilter = ["schoolIds", "class", "stream", "band", "counsellorId", "stage"].some((k) => searchParams.get(k));
+  const selectedSchoolIds = (searchParams.get("schoolIds") || "").split(",").filter(Boolean);
 
   return (
     <div className="flex flex-wrap items-center gap-2 mb-5">
       <SlidersHorizontal className="h-4 w-4 text-muted-foreground shrink-0" />
 
       {isOwner && (
-        <select value={searchParams.get("schoolId") || ""} onChange={(e) => setParam("schoolId", e.target.value)} className="px-3 py-2 rounded-lg bg-card border border-border text-foreground text-sm cursor-pointer">
-          <option value="">All Schools</option>
-          {schools.map((s) => <option key={s.companyId || s.id} value={s.companyId || s.id}>{s.schoolName || s.name}</option>)}
-        </select>
+        <MultiSchoolSelect schools={schools} selectedIds={selectedSchoolIds} onChange={(ids) => setParam("schoolIds", ids.join(","))} />
       )}
 
       <select value={searchParams.get("class") || ""} onChange={(e) => setParam("class", e.target.value)} className="px-3 py-2 rounded-lg bg-card border border-border text-foreground text-sm cursor-pointer">

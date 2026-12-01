@@ -22,10 +22,10 @@ export default async function MonthlyMsrPage({ searchParams }) {
   const isOwner = !isChildCompany && !!session.can_create_child_companies;
   const year = sp?.year ? Number(sp.year) : undefined;
   const month = sp?.month ? Number(sp.month) : undefined;
-  const schoolId = isOwner && sp?.schoolId ? sp.schoolId : undefined;
+  const schoolIds = isOwner && sp?.schoolIds ? String(sp.schoolIds).split(",").filter(Boolean) : undefined;
 
   const [report, schoolsOverview] = await Promise.all([
-    isOwner ? getAggregatedMonthlyMsrReport(session, { year, month, schoolId }) : getMonthlyMsrReport(session, { year, month }),
+    isOwner ? getAggregatedMonthlyMsrReport(session, { year, month, schoolIds }) : getMonthlyMsrReport(session, { year, month }),
     isOwner ? getSchoolsOverview(session) : Promise.resolve(null),
   ]);
 

@@ -1,7 +1,7 @@
 import "server-only";
 import { pool } from "@/lib/db";
 import { NOT_DELETED } from "@/lib/helpers/db";
-import { singleFieldJoin } from "@/lib/modules/crm/actions/schoolAnalytics";
+import { singleFieldJoin, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 
 /**
  * Backs the Insights page's "Alerts" widget — same whole-company,
@@ -31,12 +31,13 @@ export async function getFollowupAlertsByCounsellor(session) {
        COALESCE(SUM(f.status='Scheduled'), 0) AS pendingCount,
        COALESCE(SUM(f.status='Scheduled' AND f.scheduled_at < NOW()), 0) AS overdueCount
      FROM users u
+     LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id = ?
-     WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active'
+     WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?))
      GROUP BY u.id, u.name
      HAVING pendingCount > 0
      ORDER BY overdueCount DESC`,
-    [session.company_id, session.company_id]
+    [session.company_id, session.company_id, NON_COUNSELLOR_ROLE_SLUGS]
   );
   const totals = counsellors.reduce((acc, c) => ({ pending: acc.pending + Number(c.pendingCount), overdue: acc.overdue + Number(c.overdueCount) }), { pending: 0, overdue: 0 });
   return { counsellors, ...totals };

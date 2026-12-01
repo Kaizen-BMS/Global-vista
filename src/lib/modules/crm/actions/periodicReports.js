@@ -2,7 +2,7 @@ import "server-only";
 import { pool } from "@/lib/db";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { getMissingAcademicDataAlert, getFollowupAlertsByCounsellor, getIncompleteCareerPlansAlert } from "@/lib/modules/crm/actions/insightsAlerts";
-import { getAcademicProfiling, getCounsellorAllocation } from "@/lib/modules/crm/actions/schoolAnalytics";
+import { getAcademicProfiling, getCounsellorAllocation, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { getProjectMilestoneSummary } from "@/lib/modules/crm/actions/projectMilestones";
 
 /**
@@ -119,10 +119,10 @@ export async function getMonthlyMsrReport(session, { year, month } = {}) {
     pool.query(
       `SELECT u.id, u.name,
          COALESCE(SUM(f.status = 'Completed' AND YEAR(COALESCE(f.completed_at, f.scheduled_at)) = ? AND MONTH(COALESCE(f.completed_at, f.scheduled_at)) = ?), 0) AS sessionsCompleted
-       FROM users u LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id = ?
-       WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active'
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id = ?
+       WHERE u.company_id = ? AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?))
        GROUP BY u.id, u.name ORDER BY sessionsCompleted DESC`,
-      [y, m, session.company_id, session.company_id]
+      [y, m, session.company_id, session.company_id, NON_COUNSELLOR_ROLE_SLUGS]
     ),
     getAcademicProfiling(session),
     getCounsellorAllocation(session),

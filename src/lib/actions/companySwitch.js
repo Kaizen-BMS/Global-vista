@@ -9,7 +9,7 @@ import { listLeadCustomFields, saveLeadCustomFieldValues } from "@/lib/modules/c
 import { listLeadPipelineStagesDetailed, renameLeadPipelineStage, addLeadPipelineStageAtStart } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
 import { NOT_DELETED } from "@/lib/helpers/db";
-import { singleFieldJoin, buildAnalyticsFilterSql } from "@/lib/modules/crm/actions/schoolAnalytics";
+import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
 import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
 
@@ -842,29 +842,42 @@ export async function getSchoolComparison(session, filters = {}) {
 export async function getAggregatedCounsellorAllocation(session, filters = {}) {
   const ids = await aggregatedCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+  const { sql: scopeSql, params: scopeParams } = schoolScopeSql(filters, "u");
 
   const [counsellorRows] = await pool.query(
     `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName
-     FROM users u LEFT JOIN companies co ON co.id = u.company_id
-     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' ${filters.schoolId ? "AND u.company_id = ?" : ""}`,
-    filters.schoolId ? [ids, filters.schoolId] : [ids]
+     FROM users u LEFT JOIN companies co ON co.id = u.company_id LEFT JOIN roles r ON r.id = u.role_id
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?)) ${scopeSql}`,
+    [ids, NON_COUNSELLOR_ROLE_SLUGS, ...scopeParams]
   );
   const assignedWhereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, `l.assigned_to IS NOT NULL`, ...filterWhere].join(" AND ");
   const [countRows] = await pool.query(`SELECT l.assigned_to AS userId, COUNT(*) AS cnt FROM leads l WHERE ${assignedWhereSql} GROUP BY l.assigned_to`, [ids, ...filterParams]);
+  const [classRows] = await pool.query(
+    `SELECT l.assigned_to AS userId, COALESCE(cfv_class.value, 'Not Set') AS label, COUNT(*) AS count
+     FROM leads l ${singleFieldJoin("class")} WHERE ${assignedWhereSql}
+     GROUP BY l.assigned_to, COALESCE(cfv_class.value, 'Not Set')`,
+    [ids, ...filterParams]
+  );
   const countByUser = new Map(countRows.map((r) => [r.userId, r.cnt]));
+  const classByUser = new Map();
+  for (const r of classRows) {
+    if (!classByUser.has(r.userId)) classByUser.set(r.userId, []);
+    classByUser.get(r.userId).push({ label: r.label, count: r.count });
+  }
 
   const counsellors = counsellorRows
-    .map((u) => ({ id: u.id, name: u.name, companyId: u.companyId, schoolName: u.schoolName, studentsAssigned: countByUser.get(u.id) || 0 }))
+    .map((u) => ({ id: u.id, name: u.name, companyId: u.companyId, schoolName: u.schoolName, studentsAssigned: countByUser.get(u.id) || 0, byClass: classByUser.get(u.id) || [] }))
     .sort((a, b) => b.studentsAssigned - a.studentsAssigned);
   const totalStudents = counsellors.reduce((sum, c) => sum + c.studentsAssigned, 0);
 
   return { counsellors, counsellorCount: counsellors.length, totalStudents, studentToCounsellorRatio: counsellors.length ? Math.round((totalStudents / counsellors.length) * 10) / 10 : null };
 }
 
-export async function getAggregatedCounsellorPerformance(session, { counsellorId } = {}) {
+export async function getAggregatedCounsellorPerformance(session, { counsellorId, schoolIds } = {}) {
   const ids = await aggregatedCompanyIds(session);
   const extra = counsellorId ? "AND u.id = ?" : "";
-  const params = [ids, ids];
+  const { sql: scopeSql, params: scopeParams } = schoolScopeSql({ schoolIds }, "u");
+  const params = [ids, ids, NON_COUNSELLOR_ROLE_SLUGS, ...scopeParams];
   if (counsellorId) params.push(counsellorId);
 
   const [counsellors] = await pool.query(
@@ -875,8 +888,9 @@ export async function getAggregatedCounsellorPerformance(session, { counsellorId
        COUNT(DISTINCT CASE WHEN f.status='Completed' THEN f.lead_id END) AS studentsCounselled
      FROM users u
      LEFT JOIN companies co ON co.id = u.company_id
+     LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id IN (?)
-     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' ${extra}
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?)) ${scopeSql} ${extra}
      GROUP BY u.id, u.name, u.company_id, co.name ORDER BY sessionsCompleted DESC`,
     params
   );
@@ -979,12 +993,13 @@ export async function getAggregatedFollowupAlertsByCounsellor(session) {
        COALESCE(SUM(f.status='Scheduled' AND f.scheduled_at < NOW()), 0) AS overdueCount
      FROM users u
      LEFT JOIN companies co ON co.id = u.company_id
+     LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id IN (?)
-     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active'
+     WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?))
      GROUP BY u.id, u.name, u.company_id, co.name
      HAVING pendingCount > 0
      ORDER BY overdueCount DESC`,
-    [ids, ids]
+    [ids, ids, NON_COUNSELLOR_ROLE_SLUGS]
   );
   const totals = counsellors.reduce((acc, c) => ({ pending: acc.pending + Number(c.pendingCount), overdue: acc.overdue + Number(c.overdueCount) }), { pending: 0, overdue: 0 });
   return { counsellors, ...totals };
@@ -1068,19 +1083,20 @@ export async function getUniformProjectMilestones(session) {
 }
 
 // ---------------------------------------------------------------------
-// Daily Summary / Monthly MSR — Owner (combined, or one school via
-// schoolId) counterparts of periodicReports.js. Live-calculated, same
-// date/month SQL shape as the single-company versions, just IN (ids)
-// instead of a single company_id, with schoolId narrowing additively
-// (an invalid/unauthorized id safely yields zero rows, never a security
-// hole — same reasoning buildAnalyticsFilterSql's schoolId documents).
+// Daily Summary / Monthly MSR — Owner (combined, or one-or-more schools
+// via schoolIds) counterparts of periodicReports.js. Live-calculated,
+// same date/month SQL shape as the single-company versions, just IN
+// (ids) instead of a single company_id, with schoolIds narrowing
+// additively (an invalid/unauthorized id safely yields zero rows,
+// never a security hole — same reasoning buildAnalyticsFilterSql's
+// schoolIds documents).
 // ---------------------------------------------------------------------
 
-export async function getAggregatedDailySummaryReport(session, { date, schoolId } = {}) {
+export async function getAggregatedDailySummaryReport(session, { date, schoolIds } = {}) {
   const ids = await aggregatedCompanyIds(session);
   const { expr, param, isToday } = resolveDateFilter(date);
-  const scopeSql = schoolId ? "AND x.company_id = ?" : "";
-  const scopeParam = schoolId ? [schoolId] : [];
+  const scopeSql = schoolIds?.length ? "AND x.company_id IN (?)" : "";
+  const scopeParam = schoolIds?.length ? [schoolIds] : [];
   const p = (...extra) => (param !== null ? [...extra, param, ...scopeParam] : [...extra, ...scopeParam]);
 
   const [
@@ -1120,11 +1136,12 @@ export async function getAggregatedDailySummaryReport(session, { date, schoolId 
           getAggregatedFollowupAlertsByCounsellor(session),
           getAggregatedIncompleteCareerPlansAlert(session),
         ]);
-        if (!schoolId) return { missingAcademicCount: missingAcademicAlert.count, followupAlerts, incompleteCareerPlansCount: incompleteCareerPlansAlert.count };
-        // Narrow each whole-aggregate alert down to just the selected school.
-        const missingForSchool = missingAcademicAlert.bySchool.filter((r) => String(r.companyId) === String(schoolId));
-        const careerForSchool = incompleteCareerPlansAlert.bySchool.filter((r) => String(r.companyId) === String(schoolId));
-        const counsellorsForSchool = followupAlerts.counsellors.filter((c) => String(c.companyId) === String(schoolId));
+        if (!schoolIds?.length) return { missingAcademicCount: missingAcademicAlert.count, followupAlerts, incompleteCareerPlansCount: incompleteCareerPlansAlert.count };
+        // Narrow each whole-aggregate alert down to just the selected school(s).
+        const schoolIdStrs = schoolIds.map(String);
+        const missingForSchool = missingAcademicAlert.bySchool.filter((r) => schoolIdStrs.includes(String(r.companyId)));
+        const careerForSchool = incompleteCareerPlansAlert.bySchool.filter((r) => schoolIdStrs.includes(String(r.companyId)));
+        const counsellorsForSchool = followupAlerts.counsellors.filter((c) => schoolIdStrs.includes(String(c.companyId)));
         const scopedFollowupTotals = counsellorsForSchool.reduce((acc, c) => ({ pending: acc.pending + Number(c.pendingCount), overdue: acc.overdue + Number(c.overdueCount) }), { pending: 0, overdue: 0 });
         return {
           missingAcademicCount: missingForSchool.reduce((sum, r) => sum + r.count, 0),
@@ -1143,13 +1160,13 @@ export async function getAggregatedDailySummaryReport(session, { date, schoolId 
   };
 }
 
-export async function getAggregatedMonthlyMsrReport(session, { year, month, schoolId } = {}) {
+export async function getAggregatedMonthlyMsrReport(session, { year, month, schoolIds } = {}) {
   const ids = await aggregatedCompanyIds(session);
   const now = new Date();
   const y = Number(year) || now.getFullYear();
   const m = Number(month) || now.getMonth() + 1;
-  const scopeSql = schoolId ? "AND x.company_id = ?" : "";
-  const scopeParam = schoolId ? [schoolId] : [];
+  const scopeSql = schoolIds?.length ? "AND x.company_id IN (?)" : "";
+  const scopeParam = schoolIds?.length ? [schoolIds] : [];
 
   const [
     [[{ newStudents }]],
@@ -1168,7 +1185,7 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
       `SELECT COUNT(DISTINCT ws.id) AS sessionCount, COUNT(wa.id) AS invited,
          COALESCE(SUM(wa.student_attended), 0) AS studentsAttended, COALESCE(SUM(wa.parent_attended), 0) AS parentsAttended
        FROM workshop_sessions ws LEFT JOIN workshop_attendance wa ON wa.workshop_session_id = ws.id
-       WHERE ws.company_id IN (?) AND ws.is_deleted = 0 AND YEAR(ws.scheduled_at) = ? AND MONTH(ws.scheduled_at) = ? ${schoolId ? "AND ws.company_id = ?" : ""}`,
+       WHERE ws.company_id IN (?) AND ws.is_deleted = 0 AND YEAR(ws.scheduled_at) = ? AND MONTH(ws.scheduled_at) = ? ${schoolIds?.length ? "AND ws.company_id IN (?)" : ""}`,
       [ids, y, m, ...scopeParam]
     ),
     pool.query(`SELECT COUNT(*) AS milestonesCompleted FROM project_milestones x WHERE x.company_id IN (?) AND x.is_deleted = 0 AND YEAR(x.completed_at) = ? AND MONTH(x.completed_at) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
@@ -1185,17 +1202,19 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
       `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName,
          COALESCE(SUM(f.status = 'Completed' AND YEAR(COALESCE(f.completed_at, f.scheduled_at)) = ? AND MONTH(COALESCE(f.completed_at, f.scheduled_at)) = ?), 0) AS sessionsCompleted
        FROM users u LEFT JOIN companies co ON co.id = u.company_id
+       LEFT JOIN roles r ON r.id = u.role_id
        LEFT JOIN lead_followups f ON f.created_by = u.id AND f.company_id IN (?)
-       WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' ${schoolId ? "AND u.company_id = ?" : ""}
+       WHERE u.company_id IN (?) AND u.is_deleted = 0 AND u.status = 'active' AND (r.slug IS NULL OR r.slug NOT IN (?)) ${schoolIds?.length ? "AND u.company_id IN (?)" : ""}
        GROUP BY u.id, u.name, u.company_id, co.name ORDER BY sessionsCompleted DESC`,
-      [y, m, ids, ids, ...scopeParam]
+      [y, m, ids, ids, NON_COUNSELLOR_ROLE_SLUGS, ...scopeParam]
     ),
-    getAggregatedAcademicProfiling(session, schoolId ? { schoolId } : {}),
-    getAggregatedCounsellorAllocation(session, schoolId ? { schoolId } : {}),
+    getAggregatedAcademicProfiling(session, schoolIds?.length ? { schoolIds } : {}),
+    getAggregatedCounsellorAllocation(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedProjectMilestoneProgress(session),
   ]);
 
-  const scopedMilestones = schoolId ? milestoneProgress.schools.filter((s) => String(s.companyId) === String(schoolId)) : milestoneProgress.schools;
+  const schoolIdStrs = schoolIds?.length ? schoolIds.map(String) : null;
+  const scopedMilestones = schoolIdStrs ? milestoneProgress.schools.filter((s) => schoolIdStrs.includes(String(s.companyId))) : milestoneProgress.schools;
   const milestoneTotals = scopedMilestones.reduce((acc, s) => ({ total: acc.total + s.total, completed: acc.completed + s.completed }), { total: 0, completed: 0 });
 
   return {

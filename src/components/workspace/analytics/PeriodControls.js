@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { CalendarDays } from "lucide-react";
 import { MONTH_NAMES } from "@/lib/helpers/monthNames";
+import MultiSchoolSelect from "@/components/workspace/analytics/MultiSchoolSelect";
 
 function setParam(router, pathname, searchParams, key, value) {
   const params = new URLSearchParams(searchParams.toString());
@@ -26,14 +27,11 @@ export function DailyReportControls({ isOwner = false, schools = [], date, maxDa
         className="px-3 py-2 rounded-lg bg-card border border-border text-foreground text-sm cursor-pointer"
       />
       {isOwner && (
-        <select
-          value={searchParams.get("schoolId") || ""}
-          onChange={(e) => setParam(router, pathname, searchParams, "schoolId", e.target.value)}
-          className="px-3 py-2 rounded-lg bg-card border border-border text-foreground text-sm cursor-pointer"
-        >
-          <option value="">All Schools</option>
-          {schools.map((s) => <option key={s.companyId || s.id} value={s.companyId || s.id}>{s.schoolName || s.name}</option>)}
-        </select>
+        <MultiSchoolSelect
+          schools={schools}
+          selectedIds={(searchParams.get("schoolIds") || "").split(",").filter(Boolean)}
+          onChange={(ids) => setParam(router, pathname, searchParams, "schoolIds", ids.join(","))}
+        />
       )}
     </div>
   );
@@ -64,14 +62,11 @@ export function MonthlyReportControls({ isOwner = false, schools = [], year, mon
         {years.map((y) => <option key={y} value={y}>{y}</option>)}
       </select>
       {isOwner && (
-        <select
-          value={searchParams.get("schoolId") || ""}
-          onChange={(e) => setParam(router, pathname, searchParams, "schoolId", e.target.value)}
-          className="px-3 py-2 rounded-lg bg-card border border-border text-foreground text-sm cursor-pointer"
-        >
-          <option value="">All Schools</option>
-          {schools.map((s) => <option key={s.companyId || s.id} value={s.companyId || s.id}>{s.schoolName || s.name}</option>)}
-        </select>
+        <MultiSchoolSelect
+          schools={schools}
+          selectedIds={(searchParams.get("schoolIds") || "").split(",").filter(Boolean)}
+          onChange={(ids) => setParam(router, pathname, searchParams, "schoolIds", ids.join(","))}
+        />
       )}
     </div>
   );
