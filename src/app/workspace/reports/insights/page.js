@@ -24,8 +24,9 @@ import InsightsTabs from "@/components/workspace/analytics/InsightsTabs";
 import { Kpi } from "@/components/workspace/dashboard/KpiGrid";
 import DynamicAnalyticsCharts from "@/components/workspace/analytics/DynamicAnalyticsCharts";
 import AlertsPanel from "@/components/workspace/analytics/AlertsPanel";
-import InsightsExportButtons, { INSIGHTS_PRINT_SECTIONS } from "@/components/workspace/analytics/InsightsExportButtons";
+import InsightsExportButtons from "@/components/workspace/analytics/InsightsExportButtons";
 import { PrintSelectionProvider } from "@/components/workspace/analytics/PrintSelectionContext";
+import { INSIGHTS_PRINT_SECTIONS } from "@/lib/helpers/insightsPrintSections";
 
 export default async function InsightsPage({ searchParams }) {
   const session = await getSession();
@@ -47,43 +48,29 @@ export default async function InsightsPage({ searchParams }) {
   };
   if (isOwner && sp?.schoolId) filters.schoolId = sp.schoolId;
 
-  const labeledPromises = {
-    demographics: isOwner ? getAggregatedStudentDemographics(session, filters) : getStudentDemographics(session, filters),
-    profiling: isOwner ? getAggregatedAcademicProfiling(session, filters) : getAcademicProfiling(session, filters),
-    comparison: isOwner ? getAggregatedAcademicPerformanceComparison(session, filters) : getAcademicPerformanceComparison(session, filters),
-    counsellorAllocation: isOwner ? getAggregatedCounsellorAllocation(session, filters) : getCounsellorAllocation(session, filters),
-    counsellorPerformance: isOwner ? getAggregatedCounsellorPerformance(session, { counsellorId: filters.counsellorId }) : getCounsellorPerformance(session, { counsellorId: filters.counsellorId }),
-    impact: isOwner ? getAggregatedProjectImpactSummary(session, filters) : getProjectImpactSummary(session, filters),
-    missingAcademicAlert: isOwner ? getAggregatedMissingAcademicDataAlert(session) : getMissingAcademicDataAlert(session),
-    followupAlerts: isOwner ? getAggregatedFollowupAlertsByCounsellor(session) : getFollowupAlertsByCounsellor(session),
-    incompleteCareerPlansAlert: isOwner ? getAggregatedIncompleteCareerPlansAlert(session) : getIncompleteCareerPlansAlert(session),
-    workshopSummary: isOwner ? getAggregatedWorkshopAttendanceSummary(session) : getWorkshopAttendanceSummary(session),
-    milestoneSummary: isOwner ? getAggregatedProjectMilestoneProgress(session) : getProjectMilestoneSummary(session),
-    customFields: isChildCompany ? listLeadCustomFields(session, { activeOnly: true }) : isOwner ? getAggregatedStudentInfoFields(session) : [],
-    counsellorsResult: isOwner ? Promise.resolve(null) : listUsers(session, { status: "active", pageSize: 100 }),
-    stages: isOwner ? getUniformPipelineStages(session).then((rows) => rows.map((r) => r.name)) : getLeadPipelineStages(session),
-    schoolsOverview: isOwner ? getSchoolsOverview(session) : Promise.resolve(null),
-    schoolComparison: isOwner ? getSchoolComparison(session, filters) : Promise.resolve(null),
-  };
-  const keys = Object.keys(labeledPromises);
-  const settled = await Promise.allSettled(Object.values(labeledPromises));
-  const failedEntry = settled.find((r) => r.status === "rejected");
-  if (failedEntry) {
-    const idx = settled.indexOf(failedEntry);
-    return (
-      <pre style={{ color: "white", whiteSpace: "pre-wrap", padding: 20 }}>
-        DIAG[{keys[idx]}]: {String(failedEntry.reason?.message)}
-        {"\n"}
-        {String(failedEntry.reason?.stack)}
-      </pre>
-    );
-  }
   const [
     demographics, profiling, comparison, counsellorAllocation, counsellorPerformance, impact,
     missingAcademicAlert, followupAlerts, incompleteCareerPlansAlert,
     workshopSummary, milestoneSummary,
     customFields, counsellorsResult, stages, schoolsOverview, schoolComparison,
-  ] = settled.map((r) => r.value);
+  ] = await Promise.all([
+    isOwner ? getAggregatedStudentDemographics(session, filters) : getStudentDemographics(session, filters),
+    isOwner ? getAggregatedAcademicProfiling(session, filters) : getAcademicProfiling(session, filters),
+    isOwner ? getAggregatedAcademicPerformanceComparison(session, filters) : getAcademicPerformanceComparison(session, filters),
+    isOwner ? getAggregatedCounsellorAllocation(session, filters) : getCounsellorAllocation(session, filters),
+    isOwner ? getAggregatedCounsellorPerformance(session, { counsellorId: filters.counsellorId }) : getCounsellorPerformance(session, { counsellorId: filters.counsellorId }),
+    isOwner ? getAggregatedProjectImpactSummary(session, filters) : getProjectImpactSummary(session, filters),
+    isOwner ? getAggregatedMissingAcademicDataAlert(session) : getMissingAcademicDataAlert(session),
+    isOwner ? getAggregatedFollowupAlertsByCounsellor(session) : getFollowupAlertsByCounsellor(session),
+    isOwner ? getAggregatedIncompleteCareerPlansAlert(session) : getIncompleteCareerPlansAlert(session),
+    isOwner ? getAggregatedWorkshopAttendanceSummary(session) : getWorkshopAttendanceSummary(session),
+    isOwner ? getAggregatedProjectMilestoneProgress(session) : getProjectMilestoneSummary(session),
+    isChildCompany ? listLeadCustomFields(session, { activeOnly: true }) : isOwner ? getAggregatedStudentInfoFields(session) : [],
+    isOwner ? Promise.resolve(null) : listUsers(session, { status: "active", pageSize: 100 }),
+    isOwner ? getUniformPipelineStages(session).then((rows) => rows.map((r) => r.name)) : getLeadPipelineStages(session),
+    isOwner ? getSchoolsOverview(session) : Promise.resolve(null),
+    isOwner ? getSchoolComparison(session, filters) : Promise.resolve(null),
+  ]);
 
   const classField = customFields.find((f) => f.field_key === "class");
   const streamField = customFields.find((f) => f.field_key === "stream");

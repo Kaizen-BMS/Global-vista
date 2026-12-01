@@ -2,18 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Printer, ListChecks } from "lucide-react";
 import { usePrintSelection } from "@/components/workspace/analytics/PrintSelectionContext";
-
-export const INSIGHTS_PRINT_SECTIONS = [
-  { key: "demographics", label: "Student Demographics" },
-  { key: "profiling", label: "Academic Profiling" },
-  { key: "comparison", label: "Academic Performance Comparison" },
-  { key: "schoolComparison", label: "School Comparison" },
-  { key: "counsellorAllocation", label: "Counsellor Allocation" },
-  { key: "counsellorPerformance", label: "Counsellor Performance" },
-  { key: "workshops", label: "Workshop Participation" },
-  { key: "milestones", label: "Project Milestones" },
-  { key: "impact", label: "Project Impact" },
-];
+import { INSIGHTS_PRINT_SECTIONS } from "@/lib/helpers/insightsPrintSections";
 
 /** Owner-only "choose what to print" — a school's own Principal report is
  * already compact/single-school, so it keeps the plain one-click button;
