@@ -92,11 +92,6 @@ export default async function InsightsPage({ searchParams }) {
 
         <InsightsTabs />
 
-        <pre style={{ color: "white", fontSize: 10, whiteSpace: "pre-wrap" }}>
-          DEBUG company_id={session.company_id} isOwner={String(isOwner)} counsellors=
-          {JSON.stringify(counsellorAllocation.counsellors, null, 2)}
-        </pre>
-
         <InsightsFilterBar
           isOwner={isOwner}
           schools={schoolsOverview?.schools || []}
