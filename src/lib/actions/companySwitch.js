@@ -50,7 +50,8 @@ export async function listChildCompanies(session) {
 
 async function listChildCompaniesData(companyId) {
   const [rows] = await pool.query(
-    `SELECT id, name, short_name, status FROM companies WHERE parent_company_id = ? AND status != 'deleted' ORDER BY name`,
+    `SELECT id, name, short_name, status, contact_email, contact_phone, address, website
+     FROM companies WHERE parent_company_id = ? AND status != 'deleted' ORDER BY name`,
     [companyId]
   );
   return rows;
@@ -143,6 +144,78 @@ export async function provisionChildCompany(session, { companyName, shortName, a
     throw e;
   }
   return provisionCompany({ companyName, shortName, adminName, adminEmail, adminPhone, adminPassword: adminPassword || null, parentCompanyId: session.company_id }, session.id);
+}
+
+async function assertOwnChildCompany(session, companyId) {
+  if (!isSuperAdminAccount(session) || !session.can_create_child_companies) {
+    const e = new Error("Only a Super Admin can manage schools.");
+    e.status = 403;
+    throw e;
+  }
+  const [[child]] = await pool.query(
+    `SELECT id, name FROM companies WHERE id = ? AND parent_company_id = ? AND status != 'deleted' LIMIT 1`,
+    [companyId, session.company_id]
+  );
+  if (!child) {
+    const e = new Error("That company is not one of your schools.");
+    e.status = 404;
+    throw e;
+  }
+  return child;
+}
+
+const EDITABLE_SCHOOL_FIELDS = {
+  name: "name", shortName: "short_name", contactEmail: "contact_email",
+  contactPhone: "contact_phone", address: "address", website: "website",
+};
+
+/** Settings -> Schools "Edit" action — a school's own identity/contact
+ * details only, never its billing/role/data model, which stay fixed the
+ * same way provisionCompany() set them up at creation. */
+export async function updateChildCompany(session, companyId, fields) {
+  await assertOwnChildCompany(session, companyId);
+  const sets = [];
+  const values = [];
+  for (const [key, column] of Object.entries(EDITABLE_SCHOOL_FIELDS)) {
+    if (fields[key] === undefined) continue;
+    sets.push(`${column} = ?`);
+    values.push(fields[key] || null);
+  }
+  if (fields.name !== undefined && !String(fields.name).trim()) {
+    const e = new Error("School name is required.");
+    e.status = 400;
+    throw e;
+  }
+  if (sets.length === 0) return;
+  sets.push("updated_by = ?");
+  values.push(session.id, companyId);
+  await pool.query(`UPDATE companies SET ${sets.join(", ")} WHERE id = ?`, values);
+  await logActivity({
+    userId: session.id, module: "settings", action: "school_update", entityType: "company", entityId: companyId,
+    companyId: session.company_id, description: "Updated a school's details", meta: { fields: Object.keys(fields) },
+  });
+}
+
+/** Settings -> Schools "Delete" action — a soft delete (status='deleted'),
+ * the same enum value listChildCompaniesData/switchIntoChildCompany
+ * already filter out everywhere a school list or switch is built. Nothing
+ * about the school's own data (leads, users, notes...) is touched or
+ * removed — this only takes it out of GVE's own lists/switcher/exports,
+ * reversible by a direct DB edit if it was done by mistake. Deliberately
+ * never a hard DELETE: 5 real schools' live student records sit behind
+ * this id, and "delete" here means "stop using," not "destroy." */
+export async function deleteChildCompany(session, companyId, { confirmName } = {}) {
+  const child = await assertOwnChildCompany(session, companyId);
+  if ((confirmName || "").trim().toLowerCase() !== child.name.trim().toLowerCase()) {
+    const e = new Error("Type the school's exact name to confirm deletion.");
+    e.status = 400;
+    throw e;
+  }
+  await pool.query(`UPDATE companies SET status = 'deleted', updated_by = ? WHERE id = ?`, [session.id, companyId]);
+  await logActivity({
+    userId: session.id, module: "settings", action: "school_delete", entityType: "company", entityId: companyId,
+    companyId: session.company_id, description: `Deleted school "${child.name}"`, meta: { companyName: child.name },
+  });
 }
 
 /**
