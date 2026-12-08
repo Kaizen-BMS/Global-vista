@@ -41,7 +41,7 @@ export default async function LeadManagementPage({ searchParams }) {
     ? Object.fromEntries(Object.entries(sp || {}).filter(([k]) => k.startsWith("cf_")).map(([k, v]) => [k.slice(3), v]))
     : null;
 
-  const [result, stages, stageCountRows, sourceRows, serviceRows, tags, counsellorsResult, canCreate, canAssign, canUpdate, canImportExport, canManageNotes, customFields] = await Promise.all([
+  const [result, stages, stageCountRows, sourceRows, serviceRows, tags, counsellorsResult, canCreate, canAssign, canUpdate, canImportExport, canManageNotes, canManageWorkshops, customFields] = await Promise.all([
     isAggregated
       ? listAggregatedSchoolLeads(session, {
           schoolId: sp?.school || null, search: sp?.q || sp?.search || null, priority: sp?.priority || null,
@@ -87,6 +87,7 @@ export default async function LeadManagementPage({ searchParams }) {
     can(session, "leads.update"),
     isImportExportAllowed(session.company_id),
     can(session, "leads.notes.manage"),
+    can(session, "workshops.manage"),
     isChildCompany ? listLeadCustomFields(session, { activeOnly: true }) : isAggregated ? getAggregatedStudentInfoFields(session) : [],
   ]);
   const stageCounts = Object.fromEntries(stageCountRows.map((r) => [r.stage, r.count]));
@@ -140,6 +141,7 @@ export default async function LeadManagementPage({ searchParams }) {
         canBulkUpdate={canUpdate}
         canClaim={canUpdate}
         canManageNotes={canManageNotes}
+        canManageWorkshops={canManageWorkshops}
         currentUserId={session.id}
         assignableUsers={counsellorsResult.users}
         sources={sources} services={services} tags={tags}

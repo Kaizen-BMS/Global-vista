@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { Eye, Phone, Mail, Contact2, UserPlus, UserMinus, Loader2, CheckCircle2, ArrowRightCircle, ArrowLeftCircle, StickyNote, PencilLine, Send, Building2, Undo2, X } from "lucide-react";
+import { Eye, Phone, Mail, Contact2, UserPlus, UserMinus, Loader2, CheckCircle2, ArrowRightCircle, ArrowLeftCircle, StickyNote, PencilLine, Send, Building2, Undo2, X, GraduationCap } from "lucide-react";
 import StageBadge from "@/components/crm/badges/StageBadge";
 import PriorityBadge from "@/components/crm/badges/PriorityBadge";
 import EmptyState from "@/components/shared/EmptyState";
@@ -17,10 +17,11 @@ import NotesPopover from "@/components/crm/leads/NotesPopover";
 import BulkPreviewEditModal from "@/components/crm/leads/BulkPreviewEditModal";
 import BulkEmailModal from "@/components/crm/leads/BulkEmailModal";
 import StageNoteModal from "@/components/crm/leads/StageNoteModal";
+import StartCounsellingModal from "@/components/crm/counselling/StartCounsellingModal";
 import { openLeadAcrossCompanies } from "@/lib/helpers/peekLead";
 import { LEAD_PRIORITIES, LEAD_TERMINAL_STAGES } from "@/lib/modules/crm/constants/leadStages";
 
-export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canClaim, canManageNotes = false, currentUserId, assignableUsers = [], sources = [], services = [], tags = [], sortKey = "created_at", sortDir = "DESC", isChildCompany = false, stages = [], customFields = [], aggregated = false, homeCompanyId = null, gveCompanyId = null, totalCount = null }) {
+export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canClaim, canManageNotes = false, canManageWorkshops = false, currentUserId, assignableUsers = [], sources = [], services = [], tags = [], sortKey = "created_at", sortDir = "DESC", isChildCompany = false, stages = [], customFields = [], aggregated = false, homeCompanyId = null, gveCompanyId = null, totalCount = null }) {
   const terms = getCrmTerms(isChildCompany);
   const router = useRouter();
   const pathname = usePathname();
@@ -40,6 +41,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
   const [stageBusyId, setStageBusyId] = useState(null);
   const [notesLead, setNotesLead] = useState(null);
   const [showBulkEditModal, setShowBulkEditModal] = useState(false);
+  const [counsellingLeadIds, setCounsellingLeadIds] = useState(null);
   const [stageNoteAction, setStageNoteAction] = useState(null); // { id, kind: "complete" | "next" | "prev", label }
   const [bulkStageNoteKind, setBulkStageNoteKind] = useState(null); // "next" | "prev"
   // Keyed `${leadId}:${fieldKey}` — several inline-editable custom-field
@@ -72,6 +74,16 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     const res = await apiFetch(`/api/leads/ids?${searchParams.toString()}`);
     const data = await res.json().catch(() => ({}));
     return data.ids || selected;
+  }
+
+  // Lets a counsellor tick students right on the (stage-filtered) Leads
+  // list and start counselling on them directly — no separate "search by
+  // name" step on the Counselling page.
+  async function startCounsellingOnSelection() {
+    const ids = await resolveBulkIds();
+    if (ids.length === 0) return;
+    if (ids.length > 20) { toast.error("A Micro Group Workshop can have at most 20 students — narrow your selection first."); return; }
+    setCounsellingLeadIds(ids);
   }
 
   // Shared by every bulk action that mutates something (stage/status/
@@ -788,6 +800,11 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
               <PencilLine className="h-3.5 w-3.5" /> Bulk Edit
             </button>
           </>)}
+          {isChildCompany && canManageWorkshops && (
+            <button disabled={bulkBusy} onClick={startCounsellingOnSelection} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 cursor-pointer disabled:opacity-50 transition">
+              <GraduationCap className="h-3.5 w-3.5" /> Start Counselling
+            </button>
+          )}
           {/* Assigning across companies doesn't mean anything — the
               assignable-users list here is only ever GVE's own employees,
               never a school's — so this stays hidden for the combined
@@ -825,6 +842,10 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
 
       {showEmailModal && (
         <BulkEmailModal count={selectedCount} singularLower={terms.singularLower} pluralLower={terms.pluralLower} onClose={() => setShowEmailModal(false)} onSubmit={bulkSendEmail} />
+      )}
+
+      {counsellingLeadIds && (
+        <StartCounsellingModal leadIds={counsellingLeadIds} onClose={() => setCounsellingLeadIds(null)} />
       )}
 
       {stageNoteAction && (

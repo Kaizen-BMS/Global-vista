@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Loader2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 
-const THEMES = [
+export const THEMES = [
   { value: "medical", label: "Medical" },
   { value: "non_medical", label: "Non-Medical" },
   { value: "commerce", label: "Commerce" },
