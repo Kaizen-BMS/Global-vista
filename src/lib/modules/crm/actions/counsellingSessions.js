@@ -1,8 +1,11 @@
 import "server-only";
+import crypto from "crypto";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { listSessionMedia } from "@/lib/modules/crm/actions/sessionMedia";
+import { getLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
+import { generateCareerComparison } from "@/lib/ai/careerResearch";
 
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
 
@@ -109,4 +112,74 @@ export async function getSessionDetail(session, sessionId) {
 
   const media = await listSessionMedia(session, sessionId);
   return { session: row, members, media };
+}
+
+async function generateAiShareToken() {
+  while (true) {
+    const token = crypto.randomBytes(8).toString("hex");
+    const [rows] = await pool.query(`SELECT id FROM counselling_sessions WHERE ai_share_token=? LIMIT 1`, [token]);
+    if (!rows.length) return token;
+  }
+}
+
+/**
+ * The three careers researched are the student's own intake answers
+ * (career_choice_1/2/3 — added in Phase 0 specifically for this), not
+ * step3_notes: those are structured, exactly three, and reliably parseable,
+ * where step3_notes is the counsellor's freeform record of the in-session
+ * discussion and may not name exactly three careers cleanly.
+ */
+export async function generateAiComparison(session, sessionId, actorId, { regenerate = false } = {}) {
+  const [[row]] = await pool.query(
+    `SELECT id, lead_id, session_type, ai_comparison_json, ai_share_token FROM counselling_sessions WHERE id = ? AND company_id = ?`,
+    [sessionId, session.company_id]
+  );
+  if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
+  if (row.session_type !== "individual") { const e = new Error("AI Career Comparison is only available for Individual Counselling sessions."); e.status = 400; throw e; }
+
+  if (row.ai_comparison_json && !regenerate) {
+    return { comparison: JSON.parse(row.ai_comparison_json), shareToken: row.ai_share_token };
+  }
+
+  const values = await getLeadCustomFieldValues(session, row.lead_id);
+  const byKey = Object.fromEntries(values.map((v) => [v.field_key, v.value]));
+  const careerChoices = [byKey.career_choice_1, byKey.career_choice_2, byKey.career_choice_3].filter(Boolean);
+  if (careerChoices.length < 3) {
+    const e = new Error("This student's three career choices aren't set yet — fill in Career Choice 1/2/3 on their profile first.");
+    e.status = 400;
+    throw e;
+  }
+
+  const studentContext = {
+    class: byKey.class, stream: byKey.stream, predictedGrade: byKey.predicted_grade,
+    previousYearPercentage: byKey.previous_year_percentage, district: byKey.district,
+    preferredStudyLocation: byKey.preferred_study_location,
+  };
+
+  const comparison = await generateCareerComparison({ careerChoices, studentContext });
+  const shareToken = row.ai_share_token || (await generateAiShareToken());
+
+  await pool.query(
+    `UPDATE counselling_sessions SET ai_comparison_json = ?, ai_comparison_generated_at = CURRENT_TIMESTAMP, ai_share_token = ? WHERE id = ? AND company_id = ?`,
+    [JSON.stringify(comparison), shareToken, sessionId, session.company_id]
+  );
+  await logActivity({
+    userId: actorId, module: "counselling", action: "ai_comparison_generate", entityType: "counselling_session",
+    entityId: sessionId, companyId: session.company_id,
+    description: regenerate ? "Regenerated the AI career comparison" : "Generated the AI career comparison",
+  });
+  return { comparison, shareToken };
+}
+
+/** Public, token-only lookup for the printable/shareable comparison —
+ * same no-login pattern as public lead forms and public session media. */
+export async function getPublicCareerComparison(token) {
+  const [[row]] = await pool.query(
+    `SELECT s.ai_comparison_json AS json, s.ai_comparison_generated_at AS generatedAt, l.name AS leadName
+     FROM counselling_sessions s JOIN leads l ON l.id = s.lead_id
+     WHERE s.ai_share_token = ?`,
+    [token]
+  );
+  if (!row || !row.json) { const e = new Error("This link is invalid or has expired."); e.status = 404; throw e; }
+  return { comparison: JSON.parse(row.json), generatedAt: row.generatedAt, leadName: row.leadName };
 }

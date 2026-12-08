@@ -1,9 +1,10 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon } from "lucide-react";
+import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
+import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
 
 function StepPanel({ stepNumber, title, folders, resourceFileId, resourceName, notes, onSave, saving, disabled, hasResource = true }) {
   const [folderId, setFolderId] = useState("");
@@ -46,6 +47,48 @@ function StepPanel({ stepNumber, title, folders, resourceFileId, resourceName, n
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function AiComparisonPanel({ sessionId, leadName, initialComparisonJson, initialShareToken }) {
+  const [comparison, setComparison] = useState(initialComparisonJson ? JSON.parse(initialComparisonJson) : null);
+  const [shareToken, setShareToken] = useState(initialShareToken || null);
+  const [generating, setGenerating] = useState(false);
+
+  async function generate(regenerate) {
+    setGenerating(true);
+    try {
+      const res = await apiFetch(`/api/counselling/sessions/${sessionId}/ai-comparison`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerate }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to generate the comparison.");
+      setComparison(data.comparison);
+      setShareToken(data.shareToken);
+      toast.success("AI Career Comparison ready.");
+    } catch (err) { toast.error(err.message); } finally { setGenerating(false); }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 text-foreground text-sm font-medium"><Sparkles className="h-4 w-4 text-indigo-400" /> AI Career Comparison</span>
+        <div className="flex items-center gap-2">
+          {shareToken && (
+            <a href={`/career-comparison/${shareToken}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
+              <LinkIcon className="h-3 w-3" /> Shareable link
+            </a>
+          )}
+          <button type="button" onClick={() => generate(!!comparison)} disabled={generating}
+            className="btn-brand flex items-center gap-2 px-3 py-1.5 rounded-lg text-white text-xs font-medium disabled:opacity-60 cursor-pointer">
+            {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : comparison ? <RefreshCw className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {generating ? "Researching…" : comparison ? "Regenerate" : "Generate"}
+          </button>
+        </div>
+      </div>
+      {comparison && <CareerComparisonTable comparison={comparison} leadName={leadName} />}
     </div>
   );
 }
@@ -96,9 +139,7 @@ export default function SessionRunner({ initialSession, attendees, folders, init
       <StepPanel stepNumber={3} title="Three Selected Careers" folders={folders} notes={session.step3_notes} onSave={(p) => saveStep(3, p)} saving={savingStep === 3} disabled={!active} hasResource={false} />
 
       {session.session_type === "individual" && (
-        <div className="bg-card border border-dashed border-border rounded-xl p-4 flex items-center gap-2 text-muted-foreground text-sm">
-          <Sparkles className="h-4 w-4" /> AI Career Comparison — coming in a future update.
-        </div>
+        <AiComparisonPanel sessionId={session.id} leadName={session.leadName} initialComparisonJson={session.ai_comparison_json} initialShareToken={session.ai_share_token} />
       )}
 
       {media.length > 0 && (
