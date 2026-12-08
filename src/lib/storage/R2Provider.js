@@ -52,6 +52,13 @@ export class R2Provider extends StorageProvider {
     return presignUrl(this.client, command, { expiresIn: expiresInSeconds });
   }
 
+  // R2's presigned URLs already require no session/cookies to fetch — a
+  // third-party embed (Office Online Viewer) can use the exact same URL
+  // LocalProvider needs a separate no-session route for.
+  async getPublicSignedUrl(key, expiresInSeconds = 600, disposition = "inline") {
+    return this.getSignedUrl(key, expiresInSeconds, disposition);
+  }
+
   /** Reads the raw bytes directly — for callers that serve a file
    * themselves (e.g. a public share route whose own unguessable token IS
    * the authorization), same contract as LocalProvider.getBuffer. */

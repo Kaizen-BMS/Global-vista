@@ -178,7 +178,7 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
       const res = await apiFetch(`/api/resources/files/${fileId}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to open file.");
-      window.open(data.url, "_blank", "noopener,noreferrer");
+      window.open(data.viewerUrl || data.url, "_blank", "noopener,noreferrer");
     } catch (err) { toast.error(err.message); }
   }
 

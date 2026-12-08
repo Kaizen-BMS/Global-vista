@@ -1,7 +1,7 @@
 import "server-only";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
-import { uploadFile, deleteFile, getFileUrl } from "@/lib/services/StorageService";
+import { uploadFile, deleteFile, getFileUrl, getPublicFileUrl } from "@/lib/services/StorageService";
 import { isSuperAdminAccount } from "@/lib/helpers/permissions";
 
 const MAX_SIZE_BYTES = 200 * 1024 * 1024; // 200MB — covers PPT/video material, not just PDFs
@@ -154,7 +154,17 @@ export async function deleteResourceFile(session, fileId, actorId) {
  * never an "attachment" one that would force a save-to-disk download. */
 export async function getResourceFileViewUrl(session, fileId) {
   const ownerId = await resolveOwningCompanyId(session);
-  const [[file]] = await pool.query(`SELECT file_url, file_name FROM resource_files WHERE id=? AND company_id=? AND is_deleted=0`, [fileId, ownerId]);
+  const [[file]] = await pool.query(`SELECT file_url, file_name, file_type FROM resource_files WHERE id=? AND company_id=? AND is_deleted=0`, [fileId, ownerId]);
   if (!file) { const e = new Error("File not found."); e.status = 404; throw e; }
-  return { url: await getFileUrl(file.file_url, 300, "inline"), fileName: file.file_name };
+  const url = await getFileUrl(file.file_url, 300, "inline");
+  // Browsers can't render ppt/xlsx/docx/csv/txt inline even with the
+  // right Content-Type — Office Online Viewer can, but it fetches the
+  // file itself with no login session, so it needs a genuinely public
+  // URL (getPublicFileUrl), never the session-gated one above.
+  let viewerUrl = null;
+  if (file.file_type === "ppt" || file.file_type === "other") {
+    const publicUrl = await getPublicFileUrl(file.file_url, 600, "inline");
+    viewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(publicUrl)}`;
+  }
+  return { url, viewerUrl, fileName: file.file_name };
 }

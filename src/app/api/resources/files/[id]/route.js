@@ -8,8 +8,8 @@ export const GET = withErrorHandling(async (request, ctx) => {
   const { id } = await ctx.params;
   const session = await getSession();
   if (!(await can(session, "workshops.manage"))) return forbidden();
-  const { url, fileName } = await getResourceFileViewUrl(session, id);
-  return ok({ url, fileName });
+  const { url, viewerUrl, fileName } = await getResourceFileViewUrl(session, id);
+  return ok({ url, viewerUrl, fileName });
 });
 
 export const DELETE = withCsrf(withErrorHandling(async (request, ctx) => {

@@ -51,6 +51,18 @@ export async function getFileUrl(key, expiresInSeconds = 300, disposition = "att
   return getProvider().getSignedUrl(key, expiresInSeconds, disposition);
 }
 
+/**
+ * A URL fetchable with NO session/cookies at all — needed to hand a file
+ * to a third-party embed (Office Online Viewer for ppt/xlsx/docx, which
+ * browsers can't render natively even with the right Content-Type) since
+ * that service fetches the URL itself, server-side, with none of the
+ * viewer's own login cookies. R2's presigned URLs are already anonymous,
+ * so this is only meaningfully different from getFileUrl for LocalProvider.
+ */
+export async function getPublicFileUrl(key, expiresInSeconds = 600, disposition = "inline") {
+  return getProvider().getPublicSignedUrl(key, expiresInSeconds, disposition);
+}
+
 export async function fileExists(key) {
   return getProvider().exists(key);
 }

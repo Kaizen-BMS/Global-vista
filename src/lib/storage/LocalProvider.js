@@ -55,6 +55,22 @@ export class LocalProvider extends StorageProvider {
     return `/api/storage/download?key=${encodeURIComponent(key)}&expires=${expiresAt}&disposition=${disposition}&token=${token}`;
   }
 
+  /** Same signed-token idea as getSignedUrl, but resolved by a route with
+   * NO session check at all — needed for handing a file to a third-party
+   * embed (e.g. Office Online Viewer) that fetches the URL itself with no
+   * login cookies. The "public" marker keeps this token namespace
+   * separate from getSignedUrl's, so one can never be replayed as the
+   * other even though both ultimately serve the same bytes. */
+  async getPublicSignedUrl(key, expiresInSeconds = 600, disposition = "inline") {
+    const expiresAt = Date.now() + expiresInSeconds * 1000;
+    const token = crypto
+      .createHmac("sha256", process.env.CRM_JWT_SECRET || "dev-secret")
+      .update(`public:${key}:${expiresAt}:${disposition}`)
+      .digest("hex");
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+    return `${appUrl}/api/public/storage?key=${encodeURIComponent(key)}&expires=${expiresAt}&disposition=${disposition}&token=${token}`;
+  }
+
   /** Reads the raw bytes directly — for callers that serve a file
    * themselves (e.g. a public share route whose own unguessable token
    * IS the authorization), bypassing the authenticated /api/storage/download
