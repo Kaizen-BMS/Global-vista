@@ -4,10 +4,12 @@ import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { listSessionMedia } from "@/lib/modules/crm/actions/sessionMedia";
-import { getLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
+import { getLeadCustomFieldValues, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
+import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
 import { generateCareerComparison } from "@/lib/ai/careerResearch";
 
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
+const CAREER_CHOICE_KEYS = ["career_choice_1", "career_choice_2", "career_choice_3"];
 
 /** A student is only eligible for Individual Counselling once they've
  * actually completed a Micro-Group session — "individual ke liye micro
@@ -85,6 +87,43 @@ export async function setSessionAttendance(session, sessionId, leadId, attended,
     [sessionId, leadId, attended ? 1 : 0]
   );
   await logActivity({ userId: actorId, module: "counselling", action: "session_attendance_set", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: `Marked a student ${attended ? "present" : "absent"}` });
+}
+
+export async function saveLeadCareerChoices(session, leadId, { careerChoice1, careerChoice2, careerChoice3 }, actorId) {
+  const [fields] = await pool.query(
+    `SELECT id, field_key FROM lead_custom_fields WHERE company_id = ? AND field_key IN (?, ?, ?) AND is_deleted = 0`,
+    [session.company_id, ...CAREER_CHOICE_KEYS]
+  );
+  const byKey = Object.fromEntries(fields.map((f) => [f.field_key, f.id]));
+  if (!byKey.career_choice_1 || !byKey.career_choice_2 || !byKey.career_choice_3) {
+    const e = new Error("Career choice fields aren't set up for this school.");
+    e.status = 400;
+    throw e;
+  }
+  await saveLeadCustomFieldValues(session, leadId, {
+    [byKey.career_choice_1]: careerChoice1 || "",
+    [byKey.career_choice_2]: careerChoice2 || "",
+    [byKey.career_choice_3]: careerChoice3 || "",
+  }, actorId, { skipRequiredCheck: true });
+}
+
+/**
+ * A Micro-Group member can't move to the next pipeline stage until all
+ * three career choices are filled in — the AI Career Comparison step
+ * during Individual Counselling (see generateAiComparison below) depends
+ * on exactly those three being set, so the group session is where the
+ * counsellor is made to collect them before anyone progresses.
+ */
+export async function advanceGroupMemberStage(session, leadId, actorId) {
+  const values = await getLeadCustomFieldValues(session, leadId);
+  const byKey = Object.fromEntries(values.map((v) => [v.field_key, v.value]));
+  const filled = CAREER_CHOICE_KEYS.every((k) => String(byKey[k] || "").trim());
+  if (!filled) {
+    const e = new Error("Fill in all three career choices for this student before moving them to the next stage.");
+    e.status = 400;
+    throw e;
+  }
+  await moveToNextStage(session, leadId, actorId);
 }
 
 async function assertOwnActiveSession(session, sessionId) {
@@ -169,8 +208,18 @@ export async function getSessionDetail(session, sessionId) {
   let members = null;
   if (row.session_type === "micro_group" && row.group_id) {
     const [memberRows] = await pool.query(
-      `SELECT l.id AS leadId, l.name, l.stage FROM counselling_group_members m JOIN leads l ON l.id = m.lead_id WHERE m.group_id = ? ORDER BY l.name ASC`,
-      [row.group_id]
+      `SELECT l.id AS leadId, l.name, l.stage,
+              MAX(CASE WHEN f.field_key = 'career_choice_1' THEN v.value END) AS careerChoice1,
+              MAX(CASE WHEN f.field_key = 'career_choice_2' THEN v.value END) AS careerChoice2,
+              MAX(CASE WHEN f.field_key = 'career_choice_3' THEN v.value END) AS careerChoice3
+       FROM counselling_group_members m
+       JOIN leads l ON l.id = m.lead_id
+       LEFT JOIN lead_custom_fields f ON f.company_id = ? AND f.field_key IN ('career_choice_1', 'career_choice_2', 'career_choice_3') AND f.is_deleted = 0
+       LEFT JOIN lead_custom_field_values v ON v.lead_id = l.id AND v.custom_field_id = f.id AND v.company_id = ?
+       WHERE m.group_id = ?
+       GROUP BY l.id, l.name, l.stage
+       ORDER BY l.name ASC`,
+      [session.company_id, session.company_id, row.group_id]
     );
     members = memberRows;
   }

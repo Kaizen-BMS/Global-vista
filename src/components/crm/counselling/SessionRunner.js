@@ -107,15 +107,46 @@ function formatDuration(totalSeconds) {
   return h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
 }
 
-function AttendancePanel({ sessionId, attendees, initialAttendance, active }) {
+function AttendancePanel({ sessionId, attendees, initialAttendance, sessionType }) {
+  // Micro-Group members must have all three career choices on file before
+  // they can move to the next pipeline stage — the Individual Counselling
+  // AI Career Comparison step depends on exactly those three, so this is
+  // where the counsellor is made to collect them. Enforced server-side
+  // too (advanceGroupMemberStage); this disabled state is just the hint.
+  const requireCareerChoices = sessionType === "micro_group";
   const [attendance, setAttendance] = useState(() => {
     const map = {};
     for (const a of attendees) map[a.id] = true;
     for (const row of initialAttendance || []) map[row.leadId] = !!row.attended;
     return map;
   });
+  const [choices, setChoices] = useState(() => {
+    const map = {};
+    for (const a of attendees) map[a.id] = { c1: a.careerChoice1 || "", c2: a.careerChoice2 || "", c3: a.careerChoice3 || "" };
+    return map;
+  });
   const [busyLeadId, setBusyLeadId] = useState(null);
+  const [savingLeadId, setSavingLeadId] = useState(null);
   const [movingLeadId, setMovingLeadId] = useState(null);
+
+  function setChoice(leadId, key, value) {
+    setChoices((m) => ({ ...m, [leadId]: { ...m[leadId], [key]: value } }));
+  }
+
+  function choicesFilled(leadId) {
+    const c = choices[leadId];
+    return !!(c?.c1?.trim() && c?.c2?.trim() && c?.c3?.trim());
+  }
+
+  async function putCareerChoices(leadId) {
+    const c = choices[leadId];
+    const res = await apiFetch(`/api/counselling/leads/${leadId}/career-choices`, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ careerChoice1: c.c1, careerChoice2: c.c2, careerChoice3: c.c3 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Failed to save career choices.");
+  }
 
   async function toggleAttendance(leadId) {
     const next = !attendance[leadId];
@@ -131,10 +162,20 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, active }) {
     } catch (err) { toast.error(err.message); } finally { setBusyLeadId(null); }
   }
 
+  async function saveChoices(leadId) {
+    setSavingLeadId(leadId);
+    try {
+      await putCareerChoices(leadId);
+      toast.success("Career choices saved.");
+    } catch (err) { toast.error(err.message); } finally { setSavingLeadId(null); }
+  }
+
   async function moveToNextStage(leadId) {
     setMovingLeadId(leadId);
     try {
-      const res = await apiFetch(`/api/leads/${leadId}/stage-move`, { method: "POST" });
+      if (requireCareerChoices) await putCareerChoices(leadId);
+      const url = requireCareerChoices ? `/api/counselling/leads/${leadId}/advance-stage` : `/api/leads/${leadId}/stage-move`;
+      const res = await apiFetch(url, { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to move to the next stage.");
       toast.success("Moved to the next stage.");
@@ -144,19 +185,36 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, active }) {
   return (
     <div className="bg-card border border-border rounded-xl divide-y divide-border">
       {attendees.map((a) => (
-        <div key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-          <span className="text-foreground">{a.name}</span>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => toggleAttendance(a.id)} disabled={busyLeadId === a.id}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-              {busyLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : attendance[a.id] ? <UserCheck className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
-              {attendance[a.id] ? "Present" : "Absent"}
-            </button>
-            <button type="button" onClick={() => moveToNextStage(a.id)} disabled={movingLeadId === a.id}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-60">
-              {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
-            </button>
+        <div key={a.id} className="px-4 py-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span className="text-foreground">{a.name}</span>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => toggleAttendance(a.id)} disabled={busyLeadId === a.id}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+                {busyLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : attendance[a.id] ? <UserCheck className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
+                {attendance[a.id] ? "Present" : "Absent"}
+              </button>
+              <button type="button" onClick={() => moveToNextStage(a.id)} disabled={movingLeadId === a.id || (requireCareerChoices && !choicesFilled(a.id))}
+                title={requireCareerChoices && !choicesFilled(a.id) ? "Fill in all three career choices first" : undefined}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-40">
+                {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
+              </button>
+            </div>
           </div>
+          {requireCareerChoices && (
+            <div className="flex items-center gap-2">
+              <input value={choices[a.id]?.c1 || ""} onChange={(e) => setChoice(a.id, "c1", e.target.value)} placeholder="Career choice 1"
+                className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs" />
+              <input value={choices[a.id]?.c2 || ""} onChange={(e) => setChoice(a.id, "c2", e.target.value)} placeholder="Career choice 2"
+                className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs" />
+              <input value={choices[a.id]?.c3 || ""} onChange={(e) => setChoice(a.id, "c3", e.target.value)} placeholder="Career choice 3"
+                className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs" />
+              <button type="button" onClick={() => saveChoices(a.id)} disabled={savingLeadId === a.id}
+                className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-60 shrink-0">
+                {savingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+              </button>
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -238,7 +296,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
 
       <div>
         <p className="text-foreground font-medium text-sm mb-2">Attendance</p>
-        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} active={active} />
+        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} sessionType={session.session_type} />
       </div>
 
       <StepPanel stepNumber={1} title="View Resource" workshopType={session.session_type} accessType="view_only" resourceFileId={session.step1_resource_file_id} resourceName={session.step1ResourceName} notes={session.step1_notes} onSave={saveStep1} saving={savingStep === 1} disabled={!active} />

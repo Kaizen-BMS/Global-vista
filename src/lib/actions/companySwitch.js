@@ -1039,6 +1039,25 @@ export async function getAggregatedCounsellingGroups(session) {
   return rows;
 }
 
+/** "Kitne bacche counselling me honge" — a headline total GVE can trust:
+ * distinct students across every school's Micro Groups (a student counted
+ * once even if, in principle, they ended up in more than one), plus the
+ * group count the per-group list below it already shows individually. */
+export async function getAggregatedCounsellingStats(session) {
+  const ids = await aggregatedCompanyIds(session);
+  const [[{ totalStudents }]] = await pool.query(
+    `SELECT COUNT(DISTINCT m.lead_id) AS totalStudents
+     FROM counselling_group_members m JOIN counselling_groups g ON g.id = m.group_id
+     WHERE g.company_id IN (?) AND g.is_deleted = 0`,
+    [ids]
+  );
+  const [[{ totalGroups }]] = await pool.query(
+    `SELECT COUNT(*) AS totalGroups FROM counselling_groups WHERE company_id IN (?) AND is_deleted = 0`,
+    [ids]
+  );
+  return { totalStudents, totalGroups };
+}
+
 export async function getAggregatedProjectUdaanStats(session, filters = {}) {
   const ids = await aggregatedCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);

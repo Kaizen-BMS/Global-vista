@@ -55,6 +55,8 @@ export async function getWorkshopSessionDetail(session, workshopSessionId) {
   const params = workshopSession.stage_name ? [session.company_id, workshopSessionId, workshopSession.stage_name] : [session.company_id, workshopSessionId];
   const [roster] = await pool.query(
     `SELECT l.id AS leadId, l.name, l.stage,
+            (SELECT lcfv.value FROM lead_custom_field_values lcfv JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id
+             WHERE lcf.field_key = 'class' AND lcf.company_id = l.company_id AND lcfv.lead_id = l.id LIMIT 1) AS class,
             COALESCE(wa.student_attended, 0) AS studentAttended, COALESCE(wa.parent_attended, 0) AS parentAttended
      FROM leads l
      LEFT JOIN workshop_attendance wa ON wa.workshop_session_id = ? AND wa.lead_id = l.id

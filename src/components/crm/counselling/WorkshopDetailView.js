@@ -43,9 +43,19 @@ export default function WorkshopDetailView({ workshopSession, initialRoster }) {
   const [roster, setRoster] = useState(initialRoster);
   const [saving, setSaving] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [classFilter, setClassFilter] = useState(""); // "" | "11" | "12"
+
+  const visibleRoster = classFilter ? roster.filter((r) => String(r.class || "").includes(classFilter)) : roster;
+  const allStudentAttended = visibleRoster.length > 0 && visibleRoster.every((r) => r.studentAttended);
+  const allParentAttended = visibleRoster.length > 0 && visibleRoster.every((r) => r.parentAttended);
 
   function toggle(leadId, field) {
     setRoster((prev) => prev.map((r) => r.leadId === leadId ? { ...r, [field]: r[field] ? 0 : 1 } : r));
+  }
+
+  function toggleAll(field, checked) {
+    const visibleIds = new Set(visibleRoster.map((r) => r.leadId));
+    setRoster((prev) => prev.map((r) => visibleIds.has(r.leadId) ? { ...r, [field]: checked ? 1 : 0 } : r));
   }
 
   async function save() {
@@ -72,20 +82,38 @@ export default function WorkshopDetailView({ workshopSession, initialRoster }) {
         </button>
       </div>
 
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          {[{ v: "", label: "All" }, { v: "11", label: "11th" }, { v: "12", label: "12th" }].map((f) => (
+            <button key={f.v} type="button" onClick={() => setClassFilter(f.v)}
+              className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${classFilter === f.v ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-muted-foreground text-xs">{visibleRoster.length} of {roster.length} student{roster.length === 1 ? "" : "s"}</p>
+      </div>
+
       <div className="bg-card border border-border rounded-xl overflow-hidden">
-        <div className="grid grid-cols-[1fr_auto_auto] gap-3 px-4 py-2 border-b border-border text-xs text-muted-foreground font-medium">
+        <div className="grid grid-cols-[1fr_auto_auto] gap-6 px-4 py-2.5 border-b border-border text-xs text-muted-foreground font-medium">
           <span>Student</span>
-          <span className="w-24 text-center">Student Attended</span>
-          <span className="w-24 text-center">Parent Attended</span>
+          <span className="w-28 flex flex-col items-center gap-1">
+            Student Attended
+            <input type="checkbox" checked={allStudentAttended} onChange={(e) => toggleAll("studentAttended", e.target.checked)} title="Mark all attended" className="cursor-pointer h-4 w-4" />
+          </span>
+          <span className="w-28 flex flex-col items-center gap-1">
+            Parent Attended
+            <input type="checkbox" checked={allParentAttended} onChange={(e) => toggleAll("parentAttended", e.target.checked)} title="Mark all attended" className="cursor-pointer h-4 w-4" />
+          </span>
         </div>
         <div className="divide-y divide-border">
-          {roster.length === 0 ? (
-            <p className="text-muted-foreground text-sm text-center py-8">No students in this workshop's roster.</p>
-          ) : roster.map((r) => (
-            <div key={r.leadId} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-2.5 text-sm">
-              <span className="text-foreground truncate">{r.name} {r.stage && <span className="text-muted-foreground text-xs">· {r.stage}</span>}</span>
-              <span className="w-24 flex justify-center"><input type="checkbox" checked={!!r.studentAttended} onChange={() => toggle(r.leadId, "studentAttended")} className="cursor-pointer h-4 w-4" /></span>
-              <span className="w-24 flex justify-center"><input type="checkbox" checked={!!r.parentAttended} onChange={() => toggle(r.leadId, "parentAttended")} className="cursor-pointer h-4 w-4" /></span>
+          {visibleRoster.length === 0 ? (
+            <p className="text-muted-foreground text-sm text-center py-8">No students match this filter.</p>
+          ) : visibleRoster.map((r) => (
+            <div key={r.leadId} className="grid grid-cols-[1fr_auto_auto] items-center gap-6 px-4 py-3 text-sm">
+              <span className="text-foreground truncate">{r.name} <span className="text-muted-foreground text-xs">· {r.class ? `${r.class} · ` : ""}{r.stage}</span></span>
+              <span className="w-28 flex justify-center"><input type="checkbox" checked={!!r.studentAttended} onChange={() => toggle(r.leadId, "studentAttended")} className="cursor-pointer h-4 w-4" /></span>
+              <span className="w-28 flex justify-center"><input type="checkbox" checked={!!r.parentAttended} onChange={() => toggle(r.leadId, "parentAttended")} className="cursor-pointer h-4 w-4" /></span>
             </div>
           ))}
         </div>

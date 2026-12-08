@@ -12,7 +12,7 @@ export default async function CounsellingSessionPage({ params }) {
   const detail = await getSessionDetail(session, sessionId);
 
   const attendees = detail.session.session_type === "micro_group"
-    ? (detail.members || []).map((m) => ({ id: m.leadId, name: m.name }))
+    ? (detail.members || []).map((m) => ({ id: m.leadId, name: m.name, careerChoice1: m.careerChoice1, careerChoice2: m.careerChoice2, careerChoice3: m.careerChoice3 }))
     : [{ id: detail.session.lead_id, name: detail.session.leadName }];
 
   return (

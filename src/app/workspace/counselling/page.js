@@ -1,7 +1,7 @@
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/helpers/permissions";
 import { listCounsellingGroups } from "@/lib/modules/crm/actions/counsellingGroups";
-import { getAggregatedCounsellingGroups } from "@/lib/actions/companySwitch";
+import { getAggregatedCounsellingGroups, getAggregatedCounsellingStats } from "@/lib/actions/companySwitch";
 import { getLeadPipelineStages } from "@/lib/modules/crm/actions/leadPipelineStages";
 import ForbiddenState from "@/components/shared/ForbiddenState";
 import CounsellingHome from "@/components/crm/counselling/CounsellingHome";
@@ -12,6 +12,7 @@ export default async function CounsellingPage() {
 
   const isOwner = !session.is_child_company && !!session.can_create_child_companies;
   const groups = isOwner ? await getAggregatedCounsellingGroups(session) : await listCounsellingGroups(session);
+  const stats = isOwner ? await getAggregatedCounsellingStats(session) : null;
   const stages = isOwner ? [] : await getLeadPipelineStages(session);
 
   return (
@@ -22,7 +23,7 @@ export default async function CounsellingPage() {
           ? "Micro-Group Workshops across every school — open one to see its 3-step sessions and camera-verified proof."
           : "Run Introductory Workshops, Micro-Group Workshops, and Individual Counselling sessions."}
       </p>
-      <CounsellingHome initialGroups={groups} isOwner={isOwner} homeCompanyId={session.home_company_id} gveCompanyId={session.company_id} stages={stages} />
+      <CounsellingHome initialGroups={groups} isOwner={isOwner} homeCompanyId={session.home_company_id} gveCompanyId={session.company_id} stages={stages} stats={stats} />
     </div>
   );
 }
