@@ -136,7 +136,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
           {results !== null && (
             <div className="bg-card border border-border rounded-xl divide-y divide-border">
               {results.length === 0 ? (
-                <p className="text-muted-foreground text-sm text-center py-6">No eligible students found. A student becomes eligible for Individual Counselling after completing a Micro-Group session.</p>
+                <p className="text-muted-foreground text-sm text-center py-6">No eligible students found. A student becomes eligible for Individual Counselling after completing a Micro-Group session with all three career choices filled in.</p>
               ) : results.map((l) => (
                 <button key={l.id} type="button" onClick={() => router.push(`/workspace/counselling/individual/${l.id}`)}
                   className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 transition cursor-pointer">
