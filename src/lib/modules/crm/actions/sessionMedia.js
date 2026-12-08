@@ -70,6 +70,54 @@ export async function listSessionMedia(session, sessionId) {
   return rows;
 }
 
+function formatFolderDate(d) {
+  return new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * One "folder" per counselling session this student sat through — named
+ * so a counsellor can tell them apart at a glance in a flat list, the
+ * same way Documents/Notes already read as plain sections on the lead
+ * page (no nested browsing beyond session → its own photos/clips).
+ */
+export async function listMediaFoldersForLead(session, leadId) {
+  const [rows] = await pool.query(
+    `SELECT m.session_id AS sessionId, s.session_type AS sessionType, s.started_at AS startedAt, g.display_name AS groupName,
+            COUNT(*) AS mediaCount, SUM(m.media_type = 'photo') AS photoCount, SUM(m.media_type = 'video') AS videoCount
+     FROM counselling_session_media m
+     JOIN counselling_sessions s ON s.id = m.session_id
+     LEFT JOIN counselling_groups g ON g.id = s.group_id
+     WHERE m.lead_id = ? AND m.company_id = ?
+     GROUP BY m.session_id, s.session_type, s.started_at, g.display_name
+     ORDER BY s.started_at DESC`,
+    [leadId, session.company_id]
+  );
+  return rows.map((r) => ({
+    sessionId: r.sessionId,
+    mediaCount: r.mediaCount,
+    photoCount: r.photoCount,
+    videoCount: r.videoCount,
+    startedAt: r.startedAt,
+    folderName: `${r.sessionType === "micro_group" ? r.groupName : "Individual Counselling"} — ${formatFolderDate(r.startedAt)}`,
+  }));
+}
+
+/** Contents of one session's folder for one student — every item gets a
+ * fresh short-lived signed URL right here (never the permanent storage
+ * key), minted once for the whole folder view rather than per click. */
+export async function getMediaFolderContents(session, sessionId, leadId) {
+  const [rows] = await pool.query(
+    `SELECT id, media_type AS mediaType, file_url AS fileUrl, captured_at AS capturedAt
+     FROM counselling_session_media WHERE session_id = ? AND lead_id = ? AND company_id = ? ORDER BY captured_at ASC`,
+    [sessionId, leadId, session.company_id]
+  );
+  const items = [];
+  for (const r of rows) {
+    items.push({ id: r.id, mediaType: r.mediaType, capturedAt: r.capturedAt, url: await getFileUrl(r.fileUrl, 600) });
+  }
+  return items;
+}
+
 /** Public, token-only lookup — same no-login pattern as public lead forms.
  * Always mints a fresh short-lived signed URL rather than ever exposing
  * the permanent storage key to an unauthenticated caller. */

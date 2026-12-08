@@ -14,10 +14,12 @@ import { listUsers } from "@/lib/actions/users";
 import { getAvailablePaymentMethods } from "@/lib/payments/providers";
 import { isModuleEnabledForCompany } from "@/lib/platform/tenant";
 import { listLeadDocumentTypes } from "@/lib/modules/crm/actions/leadDocumentTypes";
+import { listMediaFoldersForLead } from "@/lib/modules/crm/actions/sessionMedia";
 import { getLeadDetailFieldGroups, getLeadProfileCompletion } from "@/lib/modules/crm/actions/leadFieldLayout";
 import { getLeadPipelineStages } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadDocumentTypesSchema } from "@/lib/db/schemaFlags";
-import { ListChecks } from "lucide-react";
+import { ListChecks, Camera } from "lucide-react";
+import LeadMediaFolders from "@/components/crm/leads/LeadMediaFolders";
 import LeadHeader from "@/components/crm/leads/LeadHeader";
 import ActivityComposer from "@/components/crm/leads/ActivityComposer";
 import ActivityTimeline from "@/components/crm/leads/ActivityTimeline";
@@ -56,7 +58,7 @@ export default async function LeadDetailsPage({ params }) {
     notes, followups, meetings, tasks, documents, timeline, paymentPlans, services, availableMethods,
     canEdit, canManageNotes, canManageFollowups, canManageTasks, canManageDocs, canManageAssignment, canDelete,
     rawFieldGroups, documentTypes, employeesResult,
-    calls, canMakeCalls, canViewCalls, callingSettings, stages,
+    calls, canMakeCalls, canViewCalls, callingSettings, stages, mediaFolders,
   ] = await Promise.all([
     listLeadNotes(session, id), listLeadFollowups(session, id), listLeadMeetings(session, id), listLeadTasks(session, id),
     listLeadDocuments(session, id), getLeadTimeline(session, id),
@@ -74,6 +76,7 @@ export default async function LeadDetailsPage({ params }) {
     showCalls ? can(session, "leads.calls.view") : false,
     showCalls ? getCallingSettings(session) : Promise.resolve({ configured: false, hasCredentials: false }),
     getLeadPipelineStages(session),
+    listMediaFoldersForLead(session, id),
   ]);
 
   // Not hardcoded — getLeadDetailFieldGroups returns one entry per
@@ -153,6 +156,11 @@ export default async function LeadDetailsPage({ params }) {
               <LeadDocuments leadId={id} documents={documents} canManage={canManageDocs} documentTypes={documentTypes} />
             </div>
           )}
+
+          <div id="session-media" className="bg-card border border-border rounded-2xl p-5 scroll-mt-6">
+            <p className="text-foreground font-medium mb-3 flex items-center gap-2"><Camera className="h-4 w-4 text-muted-foreground" /> Session Photos & Videos</p>
+            <LeadMediaFolders leadId={id} folders={mediaFolders} />
+          </div>
 
           {canViewCalls && (
             <div id="calls" className="bg-card border border-border rounded-2xl p-5 scroll-mt-6">
