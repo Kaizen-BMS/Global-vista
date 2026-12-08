@@ -422,3 +422,78 @@ export async function getLeadProfileCompletion(session, lead) {
 
   return { total, filled, percent: total > 0 ? Math.round((filled / total) * 100) : 100, missingLabels };
 }
+
+/**
+ * Same rule as getLeadProfileCompletion, batched for a whole list page
+ * instead of one N+1 query per row — one shared config lookup plus a
+ * single IN(...) query for every required custom field value across the
+ * given leads, rather than calling getLeadCustomFieldValues per lead.
+ * `leads` must already carry every BUILTIN_LEAD_FIELDS column (true for
+ * listLeads/listAggregatedSchoolLeads, both `SELECT l.*`).
+ */
+export async function getLeadProfileCompletionBulk(session, leads) {
+  const result = new Map();
+  if (!leads.length) return result;
+
+  const builtins = await getBuiltinFieldConfig(session);
+  const requiredBuiltins = builtins.filter((f) => f.showOnLeadForm && f.isRequiredOnLeadForm);
+
+  const customFields = (await hasLeadCustomFieldsSchema()) ? await listLeadCustomFields(session, { activeOnly: true }) : [];
+  const requiredCustom = customFields.filter((f) => f.is_required_on_lead_form);
+
+  const valuesByLead = new Map();
+  if (requiredCustom.length) {
+    const leadIds = leads.map((l) => l.id);
+    const fieldIds = requiredCustom.map((f) => f.id);
+    const [rows] = await pool.query(
+      `SELECT lead_id, custom_field_id, value FROM lead_custom_field_values WHERE lead_id IN (?) AND custom_field_id IN (?)`,
+      [leadIds, fieldIds]
+    );
+    for (const r of rows) {
+      if (!valuesByLead.has(r.lead_id)) valuesByLead.set(r.lead_id, new Map());
+      valuesByLead.get(r.lead_id).set(r.custom_field_id, r.value);
+    }
+  }
+
+  for (const lead of leads) {
+    const filledBuiltins = requiredBuiltins.filter((f) => {
+      const friendlyCol = FRIENDLY_COLUMN[f.key];
+      const raw = friendlyCol ? lead[friendlyCol] : lead[f.column];
+      return raw !== null && raw !== undefined && String(raw).trim() !== "";
+    });
+    const leadValues = valuesByLead.get(lead.id) || new Map();
+    const filledCustom = requiredCustom.filter((f) => String(leadValues.get(f.id) ?? "").trim() !== "");
+    const total = requiredBuiltins.length + requiredCustom.length;
+    const filled = filledBuiltins.length + filledCustom.length;
+    result.set(lead.id, { total, filled, percent: total > 0 ? Math.round((filled / total) * 100) : 100 });
+  }
+  return result;
+}
+
+/**
+ * Page-level glue for a Students/Leads list: mutates each lead with
+ * `profilePercent`/`profileMissingCount` so LeadsTable can color-code by
+ * them directly. Leads are grouped by their OWN company_id first — GVE's
+ * combined view mixes rows from every school, each with its own required-
+ * field configuration, so completion can never be computed against GVE's
+ * own session.company_id for a row that actually belongs to a school.
+ */
+export async function attachProfileCompletion(session, leads) {
+  if (!leads.length) return leads;
+  const byCompany = new Map();
+  for (const lead of leads) {
+    const cid = lead.company_id;
+    if (!byCompany.has(cid)) byCompany.set(cid, []);
+    byCompany.get(cid).push(lead);
+  }
+  for (const [companyId, groupLeads] of byCompany) {
+    const scopedSession = companyId === session.company_id ? session : { ...session, company_id: companyId };
+    const completion = await getLeadProfileCompletionBulk(scopedSession, groupLeads);
+    for (const lead of groupLeads) {
+      const c = completion.get(lead.id);
+      lead.profilePercent = c ? c.percent : 100;
+      lead.profileMissingCount = c ? c.total - c.filled : 0;
+    }
+  }
+  return leads;
+}

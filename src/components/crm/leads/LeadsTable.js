@@ -524,16 +524,29 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     ...(isChildCompany ? [{ key: "student_code", label: "Student ID", width: 130, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{l.student_code || "—"}</span> }] : []),
     {
       key: "name", label: "Name", width: 200, sortable: true, hideable: false,
-      render: (l) => (
-        <span className="flex items-center gap-2 min-w-0">
-          {aggregated ? (
-            <button onClick={(e) => { e.stopPropagation(); openLead(l); }} className="text-foreground hover:text-indigo-400 font-medium truncate text-left cursor-pointer">{l.name}</button>
-          ) : (
-            <Link href={`/workspace/lead-management/${l.id}`} className="text-foreground hover:text-indigo-400 font-medium truncate">{l.name}</Link>
-          )}
-          {l.is_duplicate ? <span className="text-[10px] text-orange-400 shrink-0">DUPLICATE</span> : null}
-        </span>
-      ),
+      render: (l) => {
+        // profilePercent only exists for Students lists (schools + GVE's
+        // combined view) — attachProfileCompletion (leadFieldLayout.js)
+        // skips the plain sales-CRM side, which keeps its own Lead Score.
+        const complete = l.profilePercent === 100;
+        const incomplete = l.profilePercent != null && l.profilePercent < 100;
+        const nameClass = complete ? "text-emerald-400" : incomplete ? "text-red-400" : "text-foreground hover:text-indigo-400";
+        return (
+          <span className="flex items-center gap-2 min-w-0">
+            {aggregated ? (
+              <button onClick={(e) => { e.stopPropagation(); openLead(l); }} className={`${nameClass} font-medium truncate text-left cursor-pointer`}>{l.name}</button>
+            ) : (
+              <Link href={`/workspace/lead-management/${l.id}`} className={`${nameClass} font-medium truncate`}>{l.name}</Link>
+            )}
+            {incomplete && l.profileMissingCount > 0 && (
+              <span title={`${l.profileMissingCount} required field(s) missing`} className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-400 font-medium">
+                {l.profileMissingCount}
+              </span>
+            )}
+            {l.is_duplicate ? <span className="text-[10px] text-orange-400 shrink-0">DUPLICATE</span> : null}
+          </span>
+        );
+      },
     },
     ...(aggregated ? [{
       key: "school_name", label: "School", width: 170, sortable: true,

@@ -9,6 +9,7 @@ import { getLeadsByStage } from "@/lib/modules/crm/actions/dashboard";
 import { listLeadSources, listServices } from "@/lib/actions/leadMeta";
 import { listUsers } from "@/lib/actions/users";
 import { listLeadCustomFields } from "@/lib/modules/crm/actions/leadCustomFields";
+import { attachProfileCompletion } from "@/lib/modules/crm/actions/leadFieldLayout";
 import { isImportExportAllowed } from "@/lib/platform/tenant";
 import { getCrmTerms } from "@/lib/helpers/crmTerms";
 import ForbiddenState from "@/components/shared/ForbiddenState";
@@ -90,6 +91,10 @@ export default async function LeadManagementPage({ searchParams }) {
     can(session, "workshops.manage"),
     isChildCompany ? listLeadCustomFields(session, { activeOnly: true }) : isAggregated ? getAggregatedStudentInfoFields(session) : [],
   ]);
+  // Students-only (schools + GVE's combined view) — the sales-CRM side
+  // keeps its own Lead Score concept instead, same scoping as
+  // ProfileCompletionBar on the single-lead page.
+  if (isChildCompany || isAggregated) await attachProfileCompletion(session, result.leads);
   const stageCounts = Object.fromEntries(stageCountRows.map((r) => [r.stage, r.count]));
   // LeadFilters' Source/Service <option>s read {id, name} — for the
   // aggregated case the "id" submitted back as ?sourceId=/&serviceId= is
