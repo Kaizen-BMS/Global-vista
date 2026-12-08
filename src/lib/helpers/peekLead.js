@@ -13,7 +13,7 @@ import { apiFetch } from "@/components/shared/apiClient";
  * and the dashboard's RecentLeadsTable — anywhere a GVE-aggregated list
  * links to an individual lead's own page.
  */
-export async function openLeadAcrossCompanies({ router, leadId, companyId, homeCompanyId, gveCompanyId }) {
+async function switchIntoCompany({ companyId, homeCompanyId, gveCompanyId }) {
   if (homeCompanyId) {
     const res = await apiFetch("/api/core/session/switch-company", { method: "DELETE" });
     if (!res.ok) throw new Error("Failed to exit the current school first.");
@@ -28,6 +28,20 @@ export async function openLeadAcrossCompanies({ router, leadId, companyId, homeC
     // happens to go.
     try { sessionStorage.setItem("gv:peekReturnTo", window.location.pathname + window.location.search); } catch { /* ignore */ }
   }
+}
+
+export async function openLeadAcrossCompanies({ router, leadId, companyId, homeCompanyId, gveCompanyId }) {
+  await switchIntoCompany({ companyId, homeCompanyId, gveCompanyId });
   router.push(`/workspace/lead-management/${leadId}`);
+  router.refresh();
+}
+
+/** Same peek-then-navigate dance as openLeadAcrossCompanies, generalized
+ * to any destination inside the peeked school — used for GVE's combined
+ * Counselling groups list, where the target is a group's detail page
+ * rather than a lead's. */
+export async function openPathAcrossCompanies({ router, path, companyId, homeCompanyId, gveCompanyId }) {
+  await switchIntoCompany({ companyId, homeCompanyId, gveCompanyId });
+  router.push(path);
   router.refresh();
 }

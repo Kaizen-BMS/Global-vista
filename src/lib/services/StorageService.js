@@ -54,3 +54,7 @@ export async function getFileUrl(key, expiresInSeconds = 300, disposition = "att
 export async function fileExists(key) {
   return getProvider().exists(key);
 }
+
+export async function getFileBuffer(key) {
+  return getProvider().getBuffer(key);
+}

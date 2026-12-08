@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/helpers/permissions";
 import { listCounsellingGroups } from "@/lib/modules/crm/actions/counsellingGroups";
+import { getAggregatedCounsellingGroups } from "@/lib/actions/companySwitch";
 import ForbiddenState from "@/components/shared/ForbiddenState";
 import CounsellingHome from "@/components/crm/counselling/CounsellingHome";
 
@@ -8,15 +9,18 @@ export default async function CounsellingPage() {
   const session = await getSession();
   if (!(await can(session, "workshops.manage"))) return <ForbiddenState />;
 
-  const groups = await listCounsellingGroups(session);
+  const isOwner = !session.is_child_company && !!session.can_create_child_companies;
+  const groups = isOwner ? await getAggregatedCounsellingGroups(session) : await listCounsellingGroups(session);
 
   return (
     <div>
       <h1 className="text-xl font-semibold text-foreground mb-1">Counselling</h1>
       <p className="text-muted-foreground text-sm mb-6 max-w-2xl">
-        Run Micro-Group Workshops and Individual Counselling sessions — each one is camera-verified and walks through the 3-step procedure.
+        {isOwner
+          ? "Micro-Group Workshops across every school — open one to see its 3-step sessions and camera-verified proof."
+          : "Run Micro-Group Workshops and Individual Counselling sessions — each one is camera-verified and walks through the 3-step procedure."}
       </p>
-      <CounsellingHome initialGroups={groups} />
+      <CounsellingHome initialGroups={groups} isOwner={isOwner} homeCompanyId={session.home_company_id} gveCompanyId={session.company_id} />
     </div>
   );
 }

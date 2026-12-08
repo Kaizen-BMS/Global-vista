@@ -8,4 +8,5 @@ export class StorageProvider {
   async delete(_key) { throw new Error("delete() not implemented"); }
   async getSignedUrl(_key, _expiresInSeconds) { throw new Error("getSignedUrl() not implemented"); }
   async exists(_key) { throw new Error("exists() not implemented"); }
+  async getBuffer(_key) { throw new Error("getBuffer() not implemented"); }
 }

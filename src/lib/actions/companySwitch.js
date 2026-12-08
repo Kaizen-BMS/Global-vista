@@ -1019,6 +1019,26 @@ export async function getAggregatedProjectMilestoneProgress(session) {
   return { schools };
 }
 
+/** GVE's own /workspace/counselling page has no groups of its own (every
+ * group belongs to a school's company_id) — without this, GVE would see
+ * an empty page there instead of a combined view across every school, the
+ * same gap Leads/Insights already solved via this exact aggregation
+ * pattern. Read-only: opening a specific group still peeks into that
+ * school first (see openPathAcrossCompanies), rather than creating a
+ * parallel GVE-side write path. */
+export async function getAggregatedCounsellingGroups(session) {
+  const ids = await aggregatedCompanyIds(session);
+  const [rows] = await pool.query(
+    `SELECT g.id, g.company_id AS companyId, co.name AS schoolName, g.theme, g.sequence_number, g.display_name, g.created_at,
+            (SELECT COUNT(*) FROM counselling_group_members m WHERE m.group_id = g.id) AS memberCount,
+            (SELECT COUNT(*) FROM counselling_sessions s WHERE s.group_id = g.id AND s.status = 'completed') AS completedSessions
+     FROM counselling_groups g LEFT JOIN companies co ON co.id = g.company_id
+     WHERE g.company_id IN (?) AND g.is_deleted = 0 ORDER BY g.created_at DESC`,
+    [ids]
+  );
+  return rows;
+}
+
 export async function getAggregatedProjectUdaanStats(session, filters = {}) {
   const ids = await aggregatedCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);

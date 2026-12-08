@@ -5,10 +5,11 @@ import { toast } from "sonner";
 import { Users, Search, Plus, Loader2 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
+import { openPathAcrossCompanies } from "@/lib/helpers/peekLead";
 
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
 
-export default function CounsellingHome({ initialGroups }) {
+export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null }) {
   const router = useRouter();
   const [tab, setTab] = useState("groups");
   const [groups, setGroups] = useState(initialGroups);
@@ -16,6 +17,7 @@ export default function CounsellingHome({ initialGroups }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [opening, setOpening] = useState(null);
 
   const refreshGroups = useCallback(async () => {
     const res = await apiFetch("/api/counselling/groups");
@@ -32,6 +34,35 @@ export default function CounsellingHome({ initialGroups }) {
       const data = await res.json().catch(() => ({}));
       setResults(res.ok ? data.leads || data.items || [] : []);
     } finally { setSearching(false); }
+  }
+
+  async function openGroup(g) {
+    if (!isOwner) { router.push(`/workspace/counselling/groups/${g.id}`); return; }
+    setOpening(g.id);
+    try {
+      await openPathAcrossCompanies({ router, path: `/workspace/counselling/groups/${g.id}`, companyId: g.companyId, homeCompanyId, gveCompanyId });
+    } catch (err) { toast.error(err.message); setOpening(null); }
+  }
+
+  if (isOwner) {
+    return (
+      <div className="bg-card border border-border rounded-xl divide-y divide-border">
+        {groups.length === 0 ? (
+          <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups created at any school yet.</p>
+        ) : groups.map((g) => (
+          <button key={g.id} type="button" disabled={opening === g.id} onClick={() => openGroup(g)}
+            className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition cursor-pointer disabled:opacity-60">
+            <div className="flex items-center gap-3 min-w-0">
+              {opening === g.id ? <Loader2 className="h-4 w-4 text-indigo-400 shrink-0 animate-spin" /> : <Users className="h-4 w-4 text-indigo-400 shrink-0" />}
+              <div className="min-w-0">
+                <p className="text-foreground text-sm font-medium truncate">{g.display_name}</p>
+                <p className="text-muted-foreground text-xs">{g.schoolName} · {THEME_LABEL[g.theme]} · {g.memberCount} student(s) · {g.completedSessions} session(s) completed</p>
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+    );
   }
 
   return (

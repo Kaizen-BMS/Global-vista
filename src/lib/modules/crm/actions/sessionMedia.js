@@ -1,11 +1,13 @@
 import "server-only";
 import crypto from "crypto";
+import sharp from "sharp";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
-import { uploadFile, getFileUrl } from "@/lib/services/StorageService";
+import { uploadFile, getFileUrl, getFileBuffer } from "@/lib/services/StorageService";
 
 const MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
 const MIME_TYPE = { "image/jpeg": "photo", "video/webm": "video" };
+const MIME_FOR_MEDIA_TYPE = { photo: "image/jpeg", video: "video/webm" };
 
 async function generateShareToken() {
   while (true) {
@@ -13,6 +15,30 @@ async function generateShareToken() {
     const [rows] = await pool.query(`SELECT id FROM counselling_session_media WHERE share_token=? LIMIT 1`, [token]);
     if (!rows.length) return token;
   }
+}
+
+/**
+ * Burns the server's own timestamp visibly onto the photo itself (not
+ * just a DB column) — a readable bar at the bottom of the image, same
+ * `date` the DB row's captured_at gets, which is this function's caller's
+ * own `new Date()` at upload time, never anything the client sent.
+ * Videos aren't stamped (would need a video-processing pass this project
+ * doesn't carry a dependency for) — their captured_at is still accurate,
+ * just not burned into the pixels.
+ */
+async function stampPhotoTimestamp(buffer, date) {
+  const label = `${date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })} (server time)`;
+  const image = sharp(buffer).rotate(); // normalizes EXIF orientation before measuring/compositing
+  const { width, height } = await image.metadata();
+  if (!width || !height) return buffer;
+  const barHeight = Math.max(28, Math.round(height * 0.055));
+  const fontSize = Math.max(14, Math.round(barHeight * 0.5));
+  const escaped = label.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="${height - barHeight}" width="${width}" height="${barHeight}" fill="black" fill-opacity="0.6" />
+    <text x="12" y="${height - barHeight / 2}" font-family="sans-serif" font-size="${fontSize}" fill="white" dominant-baseline="middle">${escaped}</text>
+  </svg>`;
+  return image.composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).jpeg({ quality: 90 }).toBuffer();
 }
 
 /**
@@ -36,10 +62,20 @@ export async function captureSessionMedia(session, { sessionId, leadIds, buffer,
   );
   if (!sessionRow) { const e = new Error("Session not found or already completed."); e.status = 404; throw e; }
 
+  // This server's own clock, at the exact moment the upload is being
+  // processed — the single source of truth for "when," used both for the
+  // DB row AND the stamp burned into the photo, so the two can never drift.
+  const capturedAt = new Date();
+  let finalBuffer = buffer;
+  if (mediaType === "photo") {
+    try { finalBuffer = await stampPhotoTimestamp(buffer, capturedAt); }
+    catch (err) { console.error("Photo timestamp stamping failed, storing unstamped:", err.message); }
+  }
+
   const { key } = await uploadFile({
     companyId: session.company_id,
     category: "counselling-media",
-    buffer,
+    buffer: finalBuffer,
     fileName: fileName || `capture.${mediaType === "photo" ? "jpg" : "webm"}`,
     mimeType,
     maxSizeBytes: MAX_SIZE_BYTES,
@@ -49,9 +85,9 @@ export async function captureSessionMedia(session, { sessionId, leadIds, buffer,
   for (const leadId of ids) {
     const shareToken = await generateShareToken();
     const [result] = await pool.query(
-      `INSERT INTO counselling_session_media (company_id, session_id, lead_id, media_type, file_url, share_token, created_by)
-       VALUES (?,?,?,?,?,?,?)`,
-      [session.company_id, sessionId, leadId, mediaType, key, shareToken, actorId]
+      `INSERT INTO counselling_session_media (company_id, session_id, lead_id, media_type, file_url, captured_at, share_token, created_by)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [session.company_id, sessionId, leadId, mediaType, key, capturedAt, shareToken, actorId]
     );
     rows.push({ id: result.insertId, leadId, shareToken });
   }
@@ -113,19 +149,25 @@ export async function getMediaFolderContents(session, sessionId, leadId) {
   );
   const items = [];
   for (const r of rows) {
-    items.push({ id: r.id, mediaType: r.mediaType, capturedAt: r.capturedAt, url: await getFileUrl(r.fileUrl, 600) });
+    items.push({ id: r.id, mediaType: r.mediaType, capturedAt: r.capturedAt, url: await getFileUrl(r.fileUrl, 600, "inline") });
   }
   return items;
 }
 
-/** Public, token-only lookup — same no-login pattern as public lead forms.
- * Always mints a fresh short-lived signed URL rather than ever exposing
- * the permanent storage key to an unauthenticated caller. */
+/**
+ * Public, token-only lookup — same no-login pattern as public lead forms.
+ * Returns the raw bytes directly rather than a signed URL: the normal
+ * signed-URL path (/api/storage/download) requires a logged-in session,
+ * which defeats the entire point of a link meant for a student/parent who
+ * isn't logged into the CRM. The unguessable share_token itself is the
+ * only authorization this needs.
+ */
 export async function getMediaByShareToken(token) {
   const [[row]] = await pool.query(
     `SELECT file_url, media_type AS mediaType, captured_at AS capturedAt FROM counselling_session_media WHERE share_token = ?`,
     [token]
   );
   if (!row) { const e = new Error("This link is invalid or has expired."); e.status = 404; throw e; }
-  return { url: await getFileUrl(row.file_url, 3600), mediaType: row.mediaType, capturedAt: row.capturedAt };
+  const buffer = await getFileBuffer(row.file_url);
+  return { buffer, mimeType: MIME_FOR_MEDIA_TYPE[row.mediaType], mediaType: row.mediaType, capturedAt: row.capturedAt };
 }

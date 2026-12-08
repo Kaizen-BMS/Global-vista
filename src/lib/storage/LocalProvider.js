@@ -55,6 +55,15 @@ export class LocalProvider extends StorageProvider {
     return `/api/storage/download?key=${encodeURIComponent(key)}&expires=${expiresAt}&disposition=${disposition}&token=${token}`;
   }
 
+  /** Reads the raw bytes directly — for callers that serve a file
+   * themselves (e.g. a public share route whose own unguessable token
+   * IS the authorization), bypassing the authenticated /api/storage/download
+   * route entirely rather than weakening that route's session check. */
+  async getBuffer(key) {
+    const fullPath = assertSafeKey(key);
+    return fs.readFile(fullPath);
+  }
+
   async exists(key) {
     const fullPath = assertSafeKey(key);
     try {
