@@ -16,7 +16,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
   const [groups, setGroups] = useState(initialGroups);
   const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState([]);
+  const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
   const [opening, setOpening] = useState(null);
 
@@ -26,14 +26,18 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
     if (res.ok) setGroups(data.groups || []);
   }, []);
 
+  // Only students who've already completed a Micro-Group session show
+  // up here — Individual Counselling requires going through Micro-Group
+  // first, so this search is pre-filtered to just the eligible ones
+  // rather than every active student.
   async function searchStudents(e) {
     e.preventDefault();
     if (!query.trim()) return;
     setSearching(true);
     try {
-      const res = await apiFetch(`/api/leads?search=${encodeURIComponent(query.trim())}&pageSize=10`);
+      const res = await apiFetch(`/api/counselling/individual-candidates?search=${encodeURIComponent(query.trim())}`);
       const data = await res.json().catch(() => ({}));
-      setResults(res.ok ? data.leads || data.items || [] : []);
+      setResults(res.ok ? data.students || [] : []);
     } finally { setSearching(false); }
   }
 
@@ -115,9 +119,11 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
               {searching && <Loader2 className="h-4 w-4 animate-spin" />} Search
             </button>
           </form>
-          {results.length > 0 && (
+          {results !== null && (
             <div className="bg-card border border-border rounded-xl divide-y divide-border">
-              {results.map((l) => (
+              {results.length === 0 ? (
+                <p className="text-muted-foreground text-sm text-center py-6">No eligible students found. A student becomes eligible for Individual Counselling after completing a Micro-Group session.</p>
+              ) : results.map((l) => (
                 <button key={l.id} type="button" onClick={() => router.push(`/workspace/counselling/individual/${l.id}`)}
                   className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 transition cursor-pointer">
                   <span className="text-foreground text-sm">{l.name}</span>

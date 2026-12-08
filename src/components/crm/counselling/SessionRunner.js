@@ -1,7 +1,7 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause } from "lucide-react";
+import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
 import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
@@ -99,13 +99,89 @@ function AiComparisonPanel({ sessionId, leadName, initialComparisonJson, initial
   );
 }
 
-export default function SessionRunner({ initialSession, attendees, initialMedia }) {
+function formatDuration(totalSeconds) {
+  if (totalSeconds == null || totalSeconds < 0) return "—";
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = Math.floor(totalSeconds % 60);
+  return h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
+}
+
+function AttendancePanel({ sessionId, attendees, initialAttendance, active }) {
+  const [attendance, setAttendance] = useState(() => {
+    const map = {};
+    for (const a of attendees) map[a.id] = true;
+    for (const row of initialAttendance || []) map[row.leadId] = !!row.attended;
+    return map;
+  });
+  const [busyLeadId, setBusyLeadId] = useState(null);
+  const [movingLeadId, setMovingLeadId] = useState(null);
+
+  async function toggleAttendance(leadId) {
+    const next = !attendance[leadId];
+    setBusyLeadId(leadId);
+    try {
+      const res = await apiFetch(`/api/counselling/sessions/${sessionId}/attendance`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId, attended: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save attendance.");
+      setAttendance((m) => ({ ...m, [leadId]: next }));
+    } catch (err) { toast.error(err.message); } finally { setBusyLeadId(null); }
+  }
+
+  async function moveToNextStage(leadId) {
+    setMovingLeadId(leadId);
+    try {
+      const res = await apiFetch(`/api/leads/${leadId}/stage-move`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to move to the next stage.");
+      toast.success("Moved to the next stage.");
+    } catch (err) { toast.error(err.message); } finally { setMovingLeadId(null); }
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-xl divide-y divide-border">
+      {attendees.map((a) => (
+        <div key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+          <span className="text-foreground">{a.name}</span>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => toggleAttendance(a.id)} disabled={busyLeadId === a.id}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+              {busyLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : attendance[a.id] ? <UserCheck className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
+              {attendance[a.id] ? "Present" : "Absent"}
+            </button>
+            <button type="button" onClick={() => moveToNextStage(a.id)} disabled={movingLeadId === a.id}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-60">
+              {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia }) {
   const [session, setSession] = useState(initialSession);
   const [media, setMedia] = useState(initialMedia);
   const [savingStep, setSavingStep] = useState(null);
   const [completing, setCompleting] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const active = session.status === "in_progress";
+
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+
+  const liveDurationSeconds = useMemo(() => {
+    if (!active || !session.started_at) return null;
+    return Math.floor((now - new Date(session.started_at).getTime()) / 1000);
+  }, [active, session.started_at, now]);
 
   const saveStep = useCallback(async (step, payload, silent = false) => {
     if (!silent) setSavingStep(step);
@@ -143,6 +219,13 @@ export default function SessionRunner({ initialSession, attendees, initialMedia 
 
   return (
     <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 text-muted-foreground text-sm">
+          <Clock className="h-4 w-4" />
+          {active ? `Running — ${formatDuration(liveDurationSeconds)}` : `Duration — ${formatDuration(session.durationSeconds)}`}
+        </span>
+      </div>
+
       <SessionCapture sessionId={session.id} attendeeLeadIds={attendees.map((a) => a.id)} active={active && !paused} paused={paused} onCaptured={refreshMedia} />
       {active && (
         <div className="flex justify-end -mt-3">
@@ -152,6 +235,11 @@ export default function SessionRunner({ initialSession, attendees, initialMedia 
           </button>
         </div>
       )}
+
+      <div>
+        <p className="text-foreground font-medium text-sm mb-2">Attendance</p>
+        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} active={active} />
+      </div>
 
       <StepPanel stepNumber={1} title="View Resource" workshopType={session.session_type} accessType="view_only" resourceFileId={session.step1_resource_file_id} resourceName={session.step1ResourceName} notes={session.step1_notes} onSave={saveStep1} saving={savingStep === 1} disabled={!active} />
       <StepPanel stepNumber={2} title="Printable Resource" workshopType={session.session_type} accessType="printable" resourceFileId={session.step2_resource_file_id} resourceName={session.step2ResourceName} notes={session.step2_notes} onSave={saveStep2} saving={savingStep === 2} disabled={!active} />

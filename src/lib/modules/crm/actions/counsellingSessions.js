@@ -9,17 +9,61 @@ import { generateCareerComparison } from "@/lib/ai/careerResearch";
 
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
 
+/** A student is only eligible for Individual Counselling once they've
+ * actually completed a Micro-Group session — "individual ke liye micro
+ * se hoke jana compulsory hai." Checked via group membership rather than
+ * counselling_sessions.lead_id, since a Micro-Group session's attendee
+ * list lives on the group, not the session row. */
+async function hasCompletedMicroGroupSession(session, leadId) {
+  const [[row]] = await pool.query(
+    `SELECT s.id FROM counselling_sessions s
+     JOIN counselling_group_members m ON m.group_id = s.group_id
+     WHERE s.company_id = ? AND s.session_type = 'micro_group' AND s.status = 'completed' AND m.lead_id = ?
+     LIMIT 1`,
+    [session.company_id, leadId]
+  );
+  return !!row;
+}
+
+export async function listEligibleIndividualCandidates(session, query) {
+  const like = `%${query}%`;
+  const [rows] = await pool.query(
+    `SELECT DISTINCT l.id, l.name, l.phone FROM leads l
+     JOIN counselling_group_members m ON m.lead_id = l.id
+     JOIN counselling_sessions s ON s.group_id = m.group_id AND s.session_type = 'micro_group' AND s.status = 'completed'
+     WHERE l.company_id = ? AND l.${NOT_DELETED} AND (l.name LIKE ? OR l.phone LIKE ?)
+     ORDER BY l.name ASC LIMIT 20`,
+    [session.company_id, like, like]
+  );
+  return rows;
+}
+
+async function seedAttendance(sessionId, leadIds) {
+  for (const leadId of leadIds) {
+    await pool.query(`INSERT IGNORE INTO counselling_session_attendance (session_id, lead_id) VALUES (?,?)`, [sessionId, leadId]);
+  }
+}
+
 export async function startSession(session, { sessionType, groupId, leadId }, actorId) {
   if (!SESSION_TYPES.has(sessionType)) { const e = new Error("Invalid session type."); e.status = 400; throw e; }
 
+  let attendeeIds = [];
   if (sessionType === "micro_group") {
     if (!groupId) { const e = new Error("A group is required for a Micro-Group session."); e.status = 400; throw e; }
     const [[group]] = await pool.query(`SELECT id FROM counselling_groups WHERE id = ? AND company_id = ? AND is_deleted = 0`, [groupId, session.company_id]);
     if (!group) { const e = new Error("Group not found."); e.status = 404; throw e; }
+    const [members] = await pool.query(`SELECT lead_id FROM counselling_group_members WHERE group_id = ?`, [groupId]);
+    attendeeIds = members.map((m) => m.lead_id);
   } else {
     if (!leadId) { const e = new Error("A student is required for an Individual Counselling session."); e.status = 400; throw e; }
     const [[lead]] = await pool.query(`SELECT id FROM leads WHERE id = ? AND company_id = ? AND ${NOT_DELETED}`, [leadId, session.company_id]);
     if (!lead) { const e = new Error("Student not found."); e.status = 404; throw e; }
+    if (!(await hasCompletedMicroGroupSession(session, leadId))) {
+      const e = new Error("This student must complete a Micro-Group session before Individual Counselling.");
+      e.status = 400;
+      throw e;
+    }
+    attendeeIds = [leadId];
   }
 
   const [result] = await pool.query(
@@ -27,8 +71,20 @@ export async function startSession(session, { sessionType, groupId, leadId }, ac
      VALUES (?,?,?,?,?,?)`,
     [session.company_id, sessionType, sessionType === "micro_group" ? groupId : null, sessionType === "individual" ? leadId : null, actorId, actorId]
   );
+  await seedAttendance(result.insertId, attendeeIds);
   await logActivity({ userId: actorId, module: "counselling", action: "session_start", entityType: "counselling_session", entityId: result.insertId, companyId: session.company_id, description: `Started a ${sessionType === "micro_group" ? "Micro-Group" : "Individual"} counselling session` });
   return result.insertId;
+}
+
+export async function setSessionAttendance(session, sessionId, leadId, attended, actorId) {
+  const [[row]] = await pool.query(`SELECT id FROM counselling_sessions WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
+  if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
+  await pool.query(
+    `INSERT INTO counselling_session_attendance (session_id, lead_id, attended) VALUES (?,?,?)
+     ON DUPLICATE KEY UPDATE attended = VALUES(attended)`,
+    [sessionId, leadId, attended ? 1 : 0]
+  );
+  await logActivity({ userId: actorId, module: "counselling", action: "session_attendance_set", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: `Marked a student ${attended ? "present" : "absent"}` });
 }
 
 async function assertOwnActiveSession(session, sessionId) {
@@ -73,7 +129,8 @@ export async function completeSession(session, sessionId, actorId) {
 
 export async function listSessionsForGroup(session, groupId) {
   const [rows] = await pool.query(
-    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName
+    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName,
+            TIMESTAMPDIFF(MINUTE, s.started_at, s.completed_at) AS durationMinutes
      FROM counselling_sessions s LEFT JOIN users u ON u.id = s.counsellor_id
      WHERE s.group_id = ? AND s.company_id = ? ORDER BY s.started_at DESC`,
     [groupId, session.company_id]
@@ -83,7 +140,8 @@ export async function listSessionsForGroup(session, groupId) {
 
 export async function listSessionsForLead(session, leadId) {
   const [rows] = await pool.query(
-    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName
+    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName,
+            TIMESTAMPDIFF(MINUTE, s.started_at, s.completed_at) AS durationMinutes
      FROM counselling_sessions s LEFT JOIN users u ON u.id = s.counsellor_id
      WHERE s.lead_id = ? AND s.company_id = ? ORDER BY s.started_at DESC`,
     [leadId, session.company_id]
@@ -95,7 +153,8 @@ export async function getSessionDetail(session, sessionId) {
   const [[row]] = await pool.query(
     `SELECT s.*, u.name AS counsellorName, g.display_name AS groupName, l.name AS leadName,
             f1.file_name AS step1ResourceName, f1.folder_id AS step1FolderId,
-            f2.file_name AS step2ResourceName, f2.folder_id AS step2FolderId
+            f2.file_name AS step2ResourceName, f2.folder_id AS step2FolderId,
+            TIMESTAMPDIFF(SECOND, s.started_at, s.completed_at) AS durationSeconds
      FROM counselling_sessions s
      LEFT JOIN users u ON u.id = s.counsellor_id
      LEFT JOIN counselling_groups g ON g.id = s.group_id
@@ -110,14 +169,16 @@ export async function getSessionDetail(session, sessionId) {
   let members = null;
   if (row.session_type === "micro_group" && row.group_id) {
     const [memberRows] = await pool.query(
-      `SELECT l.id AS leadId, l.name FROM counselling_group_members m JOIN leads l ON l.id = m.lead_id WHERE m.group_id = ? ORDER BY l.name ASC`,
+      `SELECT l.id AS leadId, l.name, l.stage FROM counselling_group_members m JOIN leads l ON l.id = m.lead_id WHERE m.group_id = ? ORDER BY l.name ASC`,
       [row.group_id]
     );
     members = memberRows;
   }
 
+  const [attendanceRows] = await pool.query(`SELECT lead_id AS leadId, attended FROM counselling_session_attendance WHERE session_id = ?`, [sessionId]);
+
   const media = await listSessionMedia(session, sessionId);
-  return { session: row, members, media };
+  return { session: row, members, media, attendance: attendanceRows };
 }
 
 async function generateAiShareToken() {

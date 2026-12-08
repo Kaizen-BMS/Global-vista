@@ -43,7 +43,7 @@ export default function IndividualLeadView({ lead, initialSessions }) {
                 {s.status === "completed" ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : <Clock className="h-3.5 w-3.5 text-amber-400" />}
                 {new Date(s.started_at).toLocaleString()}
               </span>
-              <span className="text-muted-foreground text-xs">{s.counsellorName} · {s.status === "completed" ? "Completed" : "In progress"}</span>
+              <span className="text-muted-foreground text-xs">{s.counsellorName} · {s.status === "completed" ? `Completed · ${s.durationMinutes ?? 0} min` : "In progress"}</span>
             </button>
           ))}
         </div>

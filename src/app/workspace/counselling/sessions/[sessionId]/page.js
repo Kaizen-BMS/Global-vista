@@ -23,7 +23,7 @@ export default async function CounsellingSessionPage({ params }) {
       <p className="text-muted-foreground text-sm mb-6">
         {detail.session.session_type === "micro_group" ? "Micro-Group Workshop Session" : "Individual Counselling Session"}
       </p>
-      <SessionRunner initialSession={detail.session} attendees={attendees} folders={folders} initialMedia={detail.media} />
+      <SessionRunner initialSession={detail.session} attendees={attendees} initialAttendance={detail.attendance} initialMedia={detail.media} />
     </div>
   );
 }
