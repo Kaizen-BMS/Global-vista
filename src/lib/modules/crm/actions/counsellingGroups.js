@@ -86,6 +86,43 @@ export async function getCounsellingGroupDetail(session, groupId) {
   return { group, members };
 }
 
+/** Members added/removed after creation never touch display_name's
+ * frozen 11th/12th snapshot — that count is deliberately a point-in-time
+ * record of what the group looked like when it was named, not a live
+ * figure (see createCounsellingGroup's own comment on this). */
+export async function addGroupMembers(session, groupId, leadIds, actorId) {
+  const [[group]] = await pool.query(`SELECT id FROM counselling_groups WHERE id = ? AND company_id = ? AND is_deleted = 0`, [groupId, session.company_id]);
+  if (!group) { const e = new Error("Group not found."); e.status = 404; throw e; }
+
+  const ids = [...new Set((leadIds || []).map(Number).filter(Boolean))];
+  if (ids.length === 0) { const e = new Error("Select at least one student."); e.status = 400; throw e; }
+
+  const [leadRows] = await pool.query(`SELECT id FROM leads WHERE id IN (?) AND company_id = ? AND ${NOT_DELETED}`, [ids, session.company_id]);
+  if (leadRows.length !== ids.length) { const e = new Error("One or more selected students were not found."); e.status = 400; throw e; }
+
+  const [[{ existing }]] = await pool.query(`SELECT COUNT(*) AS existing FROM counselling_group_members WHERE group_id = ?`, [groupId]);
+  if (existing + ids.length > MAX_GROUP_SIZE) { const e = new Error(`A Micro Group can have at most ${MAX_GROUP_SIZE} students.`); e.status = 400; throw e; }
+
+  for (const leadId of ids) {
+    await pool.query(`INSERT IGNORE INTO counselling_group_members (group_id, lead_id) VALUES (?,?)`, [groupId, leadId]);
+  }
+  await logActivity({ userId: actorId, module: "counselling", action: "group_add_members", entityType: "counselling_group", entityId: groupId, companyId: session.company_id, description: `Added ${ids.length} student(s)` });
+}
+
+export async function removeGroupMember(session, groupId, leadId, actorId) {
+  const [[group]] = await pool.query(`SELECT id FROM counselling_groups WHERE id = ? AND company_id = ? AND is_deleted = 0`, [groupId, session.company_id]);
+  if (!group) { const e = new Error("Group not found."); e.status = 404; throw e; }
+  await pool.query(`DELETE FROM counselling_group_members WHERE group_id = ? AND lead_id = ?`, [groupId, leadId]);
+  await logActivity({ userId: actorId, module: "counselling", action: "group_remove_member", entityType: "counselling_group", entityId: groupId, companyId: session.company_id, description: `Removed a student` });
+}
+
+export async function deleteCounsellingGroup(session, groupId, actorId) {
+  const [[group]] = await pool.query(`SELECT id, display_name FROM counselling_groups WHERE id = ? AND company_id = ? AND is_deleted = 0`, [groupId, session.company_id]);
+  if (!group) { const e = new Error("Group not found."); e.status = 404; throw e; }
+  await pool.query(`UPDATE counselling_groups SET is_deleted = 1 WHERE id = ?`, [groupId]);
+  await logActivity({ userId: actorId, module: "counselling", action: "group_delete", entityType: "counselling_group", entityId: groupId, companyId: session.company_id, description: `Deleted "${group.display_name}"` });
+}
+
 /** Candidate roster for a new group: active students in this company whose
  * `stream` custom field matches the chosen theme — the spec is explicit
  * that a Micro Group is theme-pure ("Medical Micro Group" only has Medical

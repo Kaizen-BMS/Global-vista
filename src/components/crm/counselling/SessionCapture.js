@@ -24,12 +24,29 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const timersRef = useRef([]);
+  const serverTimeOffsetRef = useRef(0); // serverNow - Date.now(), fetched once per session
   const [error, setError] = useState(null);
   const [status, setStatus] = useState("starting"); // starting | live | clip | stopped
 
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+
+    function serverNow() {
+      return Date.now() + serverTimeOffsetRef.current;
+    }
+
+    function drawTimestampBar(ctx, width, height) {
+      const label = `${new Date(serverNow()).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })} (server time)`;
+      const barHeight = Math.max(28, Math.round(height * 0.055));
+      const fontSize = Math.max(14, Math.round(barHeight * 0.5));
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(0, height - barHeight, width, barHeight);
+      ctx.fillStyle = "white";
+      ctx.font = `${fontSize}px sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, 12, height - barHeight / 2);
+    }
 
     async function uploadBlob(blob, fileName) {
       try {
@@ -58,12 +75,33 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
     }
 
     function recordClip(clipsLeft) {
-      if (clipsLeft <= 0 || cancelled || !streamRef.current) return;
+      if (clipsLeft <= 0 || cancelled || !streamRef.current || !videoRef.current) return;
       setStatus("clip");
-      const recorder = new MediaRecorder(streamRef.current, { mimeType: "video/webm" });
+      const video = videoRef.current;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      const ctx = canvas.getContext("2d");
+
+      // Recording the canvas (camera frames re-drawn with a timestamp bar
+      // burned in every frame) rather than the raw camera stream directly —
+      // same server-anchored visible proof as photos get, with no
+      // server-side video re-encode (no ffmpeg dependency) needed.
+      let rafId;
+      function paintFrame() {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        drawTimestampBar(ctx, canvas.width, canvas.height);
+        rafId = requestAnimationFrame(paintFrame);
+      }
+      paintFrame();
+
+      const canvasStream = canvas.captureStream(25);
+      const recorder = new MediaRecorder(canvasStream, { mimeType: "video/webm" });
       const chunks = [];
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       recorder.onstop = () => {
+        cancelAnimationFrame(rafId);
+        canvasStream.getTracks().forEach((t) => t.stop());
         if (!cancelled) {
           uploadBlob(new Blob(chunks, { type: "video/webm" }), "clip.webm");
           setStatus("live");
@@ -79,6 +117,11 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
 
     (async () => {
       try {
+        const timeRes = await apiFetch("/api/counselling/server-time").catch(() => null);
+        if (timeRes?.ok) {
+          const { serverTime } = await timeRes.json();
+          if (serverTime) serverTimeOffsetRef.current = serverTime - Date.now();
+        }
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = stream;

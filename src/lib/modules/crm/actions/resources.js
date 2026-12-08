@@ -10,6 +10,8 @@ const EXT_TYPE = {
   mp3: "audio", wav: "audio", m4a: "audio",
   mp4: "video", webm: "video", mov: "video",
   jpg: "image", jpeg: "image", png: "image", webp: "image",
+  xls: "other", xlsx: "other", csv: "other",
+  doc: "other", docx: "other", txt: "other",
 };
 
 /**
@@ -30,8 +32,12 @@ function assertCanManageResources(session) {
 
 /** Every school and GVE itself read the same tree — owned by whichever
  * company_id this session resolves to as "home" when it's GVE, or by this
- * school's own parent when it's a child company. */
-async function resolveOwningCompanyId(session) {
+ * school's own parent when it's a child company. Exported so the generic
+ * /api/storage/download route can recognize a "resources" key as
+ * belonging to the requesting session even though its company segment is
+ * GVE's id, not the reading school's own — the one deliberately shared
+ * exception to that route's otherwise-strict tenant match. */
+export async function resolveOwningCompanyId(session) {
   if (session.can_create_child_companies) return session.home_company_id || session.company_id;
   if (session.is_child_company && session.parent_company_id) return session.parent_company_id;
   return session.company_id;
@@ -60,6 +66,16 @@ export async function createResourceFolder(session, { name, parentFolderId = nul
   );
   await logActivity({ userId: actorId, module: "resources", action: "folder_create", entityType: "resource_folder", entityId: result.insertId, companyId: ownerId, description: `Created folder "${trimmed}"` });
   return result.insertId;
+}
+
+export async function renameResourceFolder(session, folderId, name, actorId) {
+  assertCanManageResources(session);
+  const trimmed = String(name || "").trim();
+  if (!trimmed) { const e = new Error("Folder name is required."); e.status = 400; throw e; }
+  const ownerId = await resolveOwningCompanyId(session);
+  const [result] = await pool.query(`UPDATE resource_folders SET name=?, updated_by=? WHERE id=? AND company_id=? AND is_deleted=0`, [trimmed, actorId, folderId, ownerId]);
+  if (result.affectedRows === 0) { const e = new Error("Folder not found."); e.status = 404; throw e; }
+  await logActivity({ userId: actorId, module: "resources", action: "folder_rename", entityType: "resource_folder", entityId: folderId, companyId: ownerId, description: `Renamed folder to "${trimmed}"` });
 }
 
 export async function deleteResourceFolder(session, folderId, actorId) {

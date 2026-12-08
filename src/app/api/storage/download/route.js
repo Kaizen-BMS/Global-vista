@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { getSession } from "@/lib/auth";
 import { forbidden, badRequest, withErrorHandling } from "@/lib/helpers/response";
+import { resolveOwningCompanyId } from "@/lib/modules/crm/actions/resources";
 
 const STORAGE_ROOT = process.env.LOCAL_STORAGE_PATH || path.join(process.cwd(), ".storage");
 
@@ -45,10 +46,17 @@ export const GET = withErrorHandling(async (request) => {
     return forbidden("Invalid download token.");
   }
 
-  const keyCompanySegment = key.match(/^companies\/(\d+)\//)?.[1];
-  if (!keyCompanySegment || Number(keyCompanySegment) !== session.company_id) {
-    return forbidden("This file does not belong to your company.");
-  }
+  const keyMatch = key.match(/^companies\/(\d+)\/([^/]+)\//);
+  const keyCompanyId = keyMatch ? Number(keyMatch[1]) : null;
+  const keyCategory = keyMatch ? keyMatch[2] : null;
+  if (!keyCompanyId) return forbidden("This file does not belong to your company.");
+
+  // Resources is the one category genuinely shared across a school and
+  // GVE (GVE stocks it once under its own company id; every school only
+  // ever reads it) — the signed HMAC token above is the real gate here,
+  // this is just recognizing the key as "this session's" for that case.
+  const allowed = keyCategory === "resources" ? keyCompanyId === await resolveOwningCompanyId(session) : keyCompanyId === session.company_id;
+  if (!allowed) return forbidden("This file does not belong to your company.");
 
   const fullPath = path.resolve(STORAGE_ROOT, key);
   if (!fullPath.startsWith(STORAGE_ROOT)) return badRequest("Invalid file key.");

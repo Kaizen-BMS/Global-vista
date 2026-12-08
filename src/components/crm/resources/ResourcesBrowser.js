@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Folder, FolderPlus, ChevronLeft, FileText, FileAudio, FileVideo, FileImage, File, UploadCloud, Trash2, Eye, Loader2, X } from "lucide-react";
+import { Folder, FolderPlus, ChevronLeft, FileText, FileAudio, FileVideo, FileImage, File, UploadCloud, Trash2, Eye, Pencil, Loader2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { formatBytes } from "@/lib/helpers/formatBytes";
 
@@ -60,14 +60,55 @@ function NewFolderModal({ parentFolderId, initialWorkshopType = "", onClose, onC
   );
 }
 
+function RenameFolderModal({ folder, onClose, onRenamed }) {
+  const [name, setName] = useState(folder.name);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/api/resources/folders/${folder.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to rename folder.");
+      toast.success("Folder renamed.");
+      onRenamed(name.trim());
+    } catch (err) { toast.error(err.message); } finally { setSaving(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <form onSubmit={submit} className="relative w-full max-w-sm bg-background border border-border rounded-xl shadow-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <p className="text-foreground font-medium">Rename Folder</p>
+          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="h-4 w-4" /></button>
+        </div>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Folder name" className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground cursor-pointer">Cancel</button>
+          <button type="submit" disabled={saving || !name.trim()} className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium disabled:opacity-60 cursor-pointer">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export default function ResourcesBrowser({ initialFolders, canManage }) {
   const [folders, setFolders] = useState(initialFolders);
   const [openFolder, setOpenFolder] = useState(null); // {id, name}
   const [files, setFiles] = useState([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [showNewFolder, setShowNewFolder] = useState(false);
+  const [renamingFolder, setRenamingFolder] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [stepTag, setStepTag] = useState("");
+  const [dragOver, setDragOver] = useState(false);
 
   const topLevel = folders.filter((f) => !f.parent_folder_id);
   const subFolders = openFolder ? folders.filter((f) => f.parent_folder_id === openFolder.id) : [];
@@ -89,22 +130,43 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
 
   useEffect(() => { if (openFolder) loadFiles(openFolder.id); }, [openFolder, loadFiles]);
 
-  async function handleUpload(e) {
-    const file = e.target.files?.[0];
-    if (!file || !openFolder) return;
+  async function uploadOne(file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("folderId", openFolder.id);
+    if (stepTag.trim()) formData.append("stepTag", stepTag.trim());
+    const res = await apiFetch("/api/resources/files", { method: "POST", body: formData });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ? `"${file.name}": ${data.error}` : `"${file.name}" failed to upload.`);
+  }
+
+  // Uploads sequentially (not Promise.all) so one bad file's error is
+  // clearly attributable and a slow upload doesn't starve the others'
+  // bandwidth — matches handleUpload's one-POST-per-file API shape,
+  // just looped for drag-and-drop's multi-file drop.
+  async function uploadFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length || !openFolder) return;
     setUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("folderId", openFolder.id);
-      if (stepTag.trim()) formData.append("stepTag", stepTag.trim());
-      const res = await apiFetch("/api/resources/files", { method: "POST", body: formData });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Upload failed.");
-      toast.success(`"${file.name}" uploaded.`);
-      setStepTag("");
-      loadFiles(openFolder.id);
-    } catch (err) { toast.error(err.message); } finally { setUploading(false); e.target.value = ""; }
+    let okCount = 0;
+    for (const file of files) {
+      try { await uploadOne(file); okCount++; } catch (err) { toast.error(err.message); }
+    }
+    if (okCount) toast.success(okCount === 1 ? "File uploaded." : `${okCount} files uploaded.`);
+    setStepTag("");
+    setUploading(false);
+    loadFiles(openFolder.id);
+  }
+
+  function handleUpload(e) {
+    uploadFiles(e.target.files);
+    e.target.value = "";
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    setDragOver(false);
+    uploadFiles(e.dataTransfer.files);
   }
 
   // Resources material is view-only — opens in a new tab via a signed
@@ -137,15 +199,26 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
     } catch (err) { toast.error(err.message); }
   }
 
+  function handleFolderRenamed(folderId, newName) {
+    setFolders((prev) => prev.map((f) => f.id === folderId ? { ...f, name: newName } : f));
+    setOpenFolder((prev) => prev && prev.id === folderId ? { ...prev, name: newName } : prev);
+    setRenamingFolder(null);
+  }
+
   function FolderRow({ f }) {
     const Icon = Folder;
     return (
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg hover:bg-muted/40 transition cursor-pointer group" onClick={() => setOpenFolder({ id: f.id, name: f.name })}>
         <span className="flex items-center gap-2 text-sm text-foreground truncate"><Icon className="h-4 w-4 text-indigo-400 shrink-0" /> {f.name}</span>
         {canManage && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f.id); }} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-400 cursor-pointer transition">
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          <span className="flex items-center gap-2.5 opacity-0 group-hover:opacity-100 transition">
+            <button type="button" onClick={(e) => { e.stopPropagation(); setRenamingFolder(f); }} className="text-muted-foreground hover:text-indigo-400 cursor-pointer" aria-label="Rename">
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f.id); }} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete">
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </span>
         )}
       </div>
     );
@@ -181,6 +254,9 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
             onCreated={() => { setShowNewFolder(false); refreshFolders(); }}
           />
         )}
+        {renamingFolder && (
+          <RenameFolderModal folder={renamingFolder} onClose={() => setRenamingFolder(null)} onRenamed={(name) => handleFolderRenamed(renamingFolder.id, name)} />
+        )}
       </div>
     );
   }
@@ -206,11 +282,18 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
       )}
 
       {canManage && (
-        <div className="bg-card border border-dashed border-border rounded-xl p-4 flex items-center gap-3">
-          <input value={stepTag} onChange={(e) => setStepTag(e.target.value)} placeholder="Step tag (optional, e.g. Micro Group Step 1)" className="flex-1 px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
-          <label className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium cursor-pointer">
-            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />} Upload
-            <input type="file" className="hidden" onChange={handleUpload} disabled={uploading} />
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={handleDrop}
+          className={`bg-card border-2 border-dashed rounded-xl p-4 space-y-3 transition ${dragOver ? "border-indigo-400 bg-indigo-500/5" : "border-border"}`}
+        >
+          <input value={stepTag} onChange={(e) => setStepTag(e.target.value)} placeholder="Step tag (optional, e.g. Micro Group Step 1)" className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
+          <label className="flex flex-col items-center justify-center gap-1.5 py-6 rounded-lg cursor-pointer text-center">
+            {uploading ? <Loader2 className="h-6 w-6 text-indigo-400 animate-spin" /> : <UploadCloud className="h-6 w-6 text-muted-foreground" />}
+            <span className="text-sm text-foreground">{dragOver ? "Drop files to upload" : "Drag & drop files here, or click to browse"}</span>
+            <span className="text-xs text-muted-foreground">You can select or drop multiple files at once</span>
+            <input type="file" multiple className="hidden" onChange={handleUpload} disabled={uploading} />
           </label>
         </div>
       )}
@@ -225,7 +308,7 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
             {files.map((f) => {
               const Icon = FILE_ICON[f.file_type] || File;
               return (
-                <div key={f.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div key={f.id} onClick={() => handleView(f.id)} className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer hover:bg-muted/40 transition">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
                     <div className="min-w-0">
@@ -234,8 +317,8 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <button type="button" onClick={() => handleView(f.id)} className="text-muted-foreground hover:text-indigo-400 cursor-pointer" aria-label="View"><Eye className="h-4 w-4" /></button>
-                    {canManage && <button type="button" onClick={() => handleDeleteFile(f.id)} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>}
+                    <Eye className="h-4 w-4 text-muted-foreground" />
+                    {canManage && <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteFile(f.id); }} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>}
                   </div>
                 </div>
               );
@@ -250,6 +333,9 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
           onClose={() => setShowNewFolder(false)}
           onCreated={() => { setShowNewFolder(false); refreshFolders(); }}
         />
+      )}
+      {renamingFolder && (
+        <RenameFolderModal folder={renamingFolder} onClose={() => setRenamingFolder(null)} onRenamed={(name) => handleFolderRenamed(renamingFolder.id, name)} />
       )}
     </div>
   );
