@@ -19,9 +19,10 @@ export const POST = withCsrf(withErrorHandling(async (request) => {
   const file = formData.get("file");
   const folderId = formData.get("folderId");
   const stepTag = formData.get("stepTag") || null;
+  const accessType = formData.get("accessType") || "view_only";
   if (!file || typeof file === "string") return badRequest("No file provided.");
   if (!folderId) return badRequest("folderId is required.");
 
-  const id = await uploadResourceFile(session, { folderId, stepTag, file }, session.id);
+  const id = await uploadResourceFile(session, { folderId, stepTag, accessType, file }, session.id);
   return created({ id });
 }));

@@ -16,6 +16,8 @@ const MIME_BY_EXT = {
   mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4",
   mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv",
+  doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", txt: "text/plain",
 };
 
 /**

@@ -90,15 +90,34 @@ export async function listResourceFiles(session, folderId) {
   const [[folder]] = await pool.query(`SELECT id FROM resource_folders WHERE id=? AND company_id=? AND is_deleted=0`, [folderId, ownerId]);
   if (!folder) { const e = new Error("Folder not found."); e.status = 404; throw e; }
   const [rows] = await pool.query(
-    `SELECT id, file_name, file_type, file_size, step_tag, created_at
+    `SELECT id, file_name, file_type, file_size, step_tag, access_type, created_at
      FROM resource_files WHERE folder_id = ? AND is_deleted = 0 ORDER BY created_at DESC`,
     [folderId]
   );
   return rows;
 }
 
-export async function uploadResourceFile(session, { folderId, stepTag = null, file }, actorId) {
+/** Flat candidate list for a counselling session's resource picker — no
+ * folder browsing: just every file of the matching workshop type AND
+ * access type (view_only for "discuss on screen", printable for "print
+ * and hand out"), across every folder, newest first. This is what lets
+ * Step 1/Step 2 be a single dropdown instead of a folder-then-file pair. */
+export async function listResourceCandidates(session, { workshopType, accessType }) {
+  const ownerId = await resolveOwningCompanyId(session);
+  const [rows] = await pool.query(
+    `SELECT rf.id, rf.file_name FROM resource_files rf
+     JOIN resource_folders f ON f.id = rf.folder_id
+     WHERE rf.company_id = ? AND rf.is_deleted = 0 AND rf.access_type = ?
+       AND f.is_deleted = 0 AND (f.workshop_type = ? OR f.workshop_type IS NULL)
+     ORDER BY rf.file_name ASC`,
+    [ownerId, accessType, workshopType]
+  );
+  return rows;
+}
+
+export async function uploadResourceFile(session, { folderId, stepTag = null, accessType = "view_only", file }, actorId) {
   assertCanManageResources(session);
+  if (!["printable", "view_only"].includes(accessType)) { const e = new Error("Invalid access type."); e.status = 400; throw e; }
   const ownerId = await resolveOwningCompanyId(session);
   const [[folder]] = await pool.query(`SELECT id FROM resource_folders WHERE id=? AND company_id=? AND is_deleted=0`, [folderId, ownerId]);
   if (!folder) { const e = new Error("Folder not found."); e.status = 404; throw e; }
@@ -112,8 +131,8 @@ export async function uploadResourceFile(session, { folderId, stepTag = null, fi
   const { key } = await uploadFile({ companyId: ownerId, category: "resources", buffer, fileName: file.name, mimeType: file.type, maxSizeBytes: MAX_SIZE_BYTES });
 
   const [result] = await pool.query(
-    `INSERT INTO resource_files (folder_id, company_id, file_name, file_url, file_type, file_size, step_tag, created_by) VALUES (?,?,?,?,?,?,?,?)`,
-    [folderId, ownerId, file.name, key, fileType, file.size, stepTag || null, actorId]
+    `INSERT INTO resource_files (folder_id, company_id, file_name, file_url, file_type, access_type, file_size, step_tag, created_by) VALUES (?,?,?,?,?,?,?,?,?)`,
+    [folderId, ownerId, file.name, key, fileType, accessType, file.size, stepTag || null, actorId]
   );
   await logActivity({ userId: actorId, module: "resources", action: "file_upload", entityType: "resource_file", entityId: result.insertId, companyId: ownerId, description: `Uploaded "${file.name}"` });
   return result.insertId;

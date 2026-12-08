@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Video, AlertTriangle, Circle } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 
-const PHOTO_INTERVAL_MIN_MS = 20000;
-const PHOTO_INTERVAL_MAX_MS = 30000;
+const PHOTO_WINDOW_MS = 10 * 60 * 1000;
+const PHOTOS_PER_WINDOW = 5;
 const CLIP_DURATION_MS = 30000;
 const CLIP_COUNT = 3;
 
@@ -20,7 +20,7 @@ function randomBetween(min, max) {
  * sends one, on purpose, per the explicit "time stamp system ke hisab
  * se nhi, auto matic net se detect kare" requirement.
  */
-export default function SessionCapture({ sessionId, attendeeLeadIds, active, onCaptured }) {
+export default function SessionCapture({ sessionId, attendeeLeadIds, active, paused, onCaptured }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const timersRef = useRef([]);
@@ -31,6 +31,7 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    let activeRecorder = null; // in-flight clip recorder, so pausing/unmounting mid-clip stops it cleanly
 
     function serverNow() {
       return Date.now() + serverTimeOffsetRef.current;
@@ -58,19 +59,28 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
       } catch { /* a single failed capture never stops the rest of the session */ }
     }
 
-    function schedulePhoto() {
-      const delay = randomBetween(PHOTO_INTERVAL_MIN_MS, PHOTO_INTERVAL_MAX_MS);
-      const t = setTimeout(() => {
-        if (cancelled || !videoRef.current || !streamRef.current) return;
-        const video = videoRef.current;
-        const canvas = document.createElement("canvas");
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => { if (blob) uploadBlob(blob, "capture.jpg"); }, "image/jpeg", 0.85);
-        schedulePhoto();
-      }, delay);
+    function capturePhoto() {
+      if (cancelled || !videoRef.current || !streamRef.current) return;
+      const video = videoRef.current;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => { if (blob) uploadBlob(blob, "capture.jpg"); }, "image/jpeg", 0.85);
+    }
+
+    // 5 photos at random moments within each rolling 10-minute window,
+    // rather than one steady drumbeat — harder to anticipate/pose for,
+    // and spreads naturally across a session of any length since each
+    // window schedules the next one once it starts.
+    function scheduleWindow() {
+      const offsets = Array.from({ length: PHOTOS_PER_WINDOW }, () => Math.random() * PHOTO_WINDOW_MS);
+      for (const offset of offsets) {
+        const t = setTimeout(capturePhoto, offset);
+        timersRef.current.push(t);
+      }
+      const t = setTimeout(scheduleWindow, PHOTO_WINDOW_MS);
       timersRef.current.push(t);
     }
 
@@ -97,18 +107,20 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
 
       const canvasStream = canvas.captureStream(25);
       const recorder = new MediaRecorder(canvasStream, { mimeType: "video/webm" });
+      activeRecorder = recorder;
       const chunks = [];
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       recorder.onstop = () => {
+        activeRecorder = null;
         cancelAnimationFrame(rafId);
         canvasStream.getTracks().forEach((t) => t.stop());
         if (!cancelled) {
           uploadBlob(new Blob(chunks, { type: "video/webm" }), "clip.webm");
           setStatus("live");
+          const gap = randomBetween(20000, 45000);
+          const t = setTimeout(() => recordClip(clipsLeft - 1), gap);
+          timersRef.current.push(t);
         }
-        const gap = randomBetween(20000, 45000);
-        const t = setTimeout(() => recordClip(clipsLeft - 1), gap);
-        timersRef.current.push(t);
       };
       recorder.start();
       const t = setTimeout(() => { if (recorder.state !== "inactive") recorder.stop(); }, CLIP_DURATION_MS);
@@ -127,7 +139,7 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
         streamRef.current = stream;
         if (videoRef.current) videoRef.current.srcObject = stream;
         setStatus("live");
-        schedulePhoto();
+        scheduleWindow();
         const firstClip = setTimeout(() => recordClip(CLIP_COUNT), randomBetween(15000, 30000));
         timersRef.current.push(firstClip);
       } catch (err) {
@@ -139,6 +151,7 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
       cancelled = true;
       timersRef.current.forEach(clearTimeout);
       timersRef.current = [];
+      if (activeRecorder && activeRecorder.state !== "inactive") activeRecorder.stop();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       setStatus("stopped");
     };
@@ -147,7 +160,7 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, onC
   if (!active) {
     return (
       <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-2 text-muted-foreground text-sm">
-        <Video className="h-4 w-4" /> Session completed — camera capture has stopped.
+        <Video className="h-4 w-4" /> {paused ? "Capture paused — resume to continue recording proof." : "Session completed — camera capture has stopped."}
       </div>
     );
   }

@@ -10,6 +10,6 @@ export const POST = withCsrf(withErrorHandling(async (request, ctx) => {
   if (!(await can(session, "workshops.manage"))) return forbidden();
   const body = await request.json();
   if (!body.step) return badRequest("step is required.");
-  await saveSessionStep(session, id, body.step, { resourceFileId: body.resourceFileId, notes: body.notes }, session.id);
+  await saveSessionStep(session, id, body.step, { resourceFileId: body.resourceFileId, notes: body.notes, silent: !!body.silent }, session.id);
   return ok({ saved: true });
 }));

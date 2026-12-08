@@ -1,7 +1,6 @@
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/helpers/permissions";
 import { getSessionDetail } from "@/lib/modules/crm/actions/counsellingSessions";
-import { listResourceFolders } from "@/lib/modules/crm/actions/resources";
 import ForbiddenState from "@/components/shared/ForbiddenState";
 import SessionRunner from "@/components/crm/counselling/SessionRunner";
 
@@ -11,7 +10,6 @@ export default async function CounsellingSessionPage({ params }) {
   if (!(await can(session, "workshops.manage"))) return <ForbiddenState />;
 
   const detail = await getSessionDetail(session, sessionId);
-  const folders = await listResourceFolders(session, { workshopType: detail.session.session_type });
 
   const attendees = detail.session.session_type === "micro_group"
     ? (detail.members || []).map((m) => ({ id: m.leadId, name: m.name }))

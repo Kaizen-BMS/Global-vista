@@ -44,7 +44,7 @@ async function assertOwnActiveSession(session, sessionId) {
  * 2"); Step 3 is the counsellor's record of the "Three Selected
  * careers" and has no resource of its own, per the spec.
  */
-export async function saveSessionStep(session, sessionId, step, { resourceFileId = null, notes = null }, actorId) {
+export async function saveSessionStep(session, sessionId, step, { resourceFileId = null, notes = null, silent = false }, actorId) {
   await assertOwnActiveSession(session, sessionId);
   if (![1, 2, 3].includes(Number(step))) { const e = new Error("Invalid step."); e.status = 400; throw e; }
 
@@ -57,7 +57,12 @@ export async function saveSessionStep(session, sessionId, step, { resourceFileId
       [resourceFileId, notes, sessionId, session.company_id]
     );
   }
-  await logActivity({ userId: actorId, module: "counselling", action: "session_step_save", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: `Saved Step ${step}` });
+  // Silent auto-saves (the crash-resilience timer, every 45s during an
+  // active step) never log — the manual "Save" clicks they sit between
+  // are the ones worth an audit trail entry.
+  if (!silent) {
+    await logActivity({ userId: actorId, module: "counselling", action: "session_step_save", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: `Saved Step ${step}` });
+  }
 }
 
 export async function completeSession(session, sessionId, actorId) {
@@ -89,7 +94,8 @@ export async function listSessionsForLead(session, leadId) {
 export async function getSessionDetail(session, sessionId) {
   const [[row]] = await pool.query(
     `SELECT s.*, u.name AS counsellorName, g.display_name AS groupName, l.name AS leadName,
-            f1.file_name AS step1ResourceName, f2.file_name AS step2ResourceName
+            f1.file_name AS step1ResourceName, f1.folder_id AS step1FolderId,
+            f2.file_name AS step2ResourceName, f2.folder_id AS step2FolderId
      FROM counselling_sessions s
      LEFT JOIN users u ON u.id = s.counsellor_id
      LEFT JOIN counselling_groups g ON g.id = s.group_id

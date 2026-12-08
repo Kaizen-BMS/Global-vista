@@ -108,6 +108,7 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [stepTag, setStepTag] = useState("");
+  const [accessType, setAccessType] = useState("view_only");
   const [dragOver, setDragOver] = useState(false);
 
   const topLevel = folders.filter((f) => !f.parent_folder_id);
@@ -134,6 +135,7 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("folderId", openFolder.id);
+    formData.append("accessType", accessType);
     if (stepTag.trim()) formData.append("stepTag", stepTag.trim());
     const res = await apiFetch("/api/resources/files", { method: "POST", body: formData });
     const data = await res.json().catch(() => ({}));
@@ -288,7 +290,13 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
           onDrop={handleDrop}
           className={`bg-card border-2 border-dashed rounded-xl p-4 space-y-3 transition ${dragOver ? "border-indigo-400 bg-indigo-500/5" : "border-border"}`}
         >
-          <input value={stepTag} onChange={(e) => setStepTag(e.target.value)} placeholder="Step tag (optional, e.g. Micro Group Step 1)" className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
+          <div className="grid grid-cols-2 gap-2">
+            <select value={accessType} onChange={(e) => setAccessType(e.target.value)} className="px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm cursor-pointer">
+              <option value="view_only">View Only</option>
+              <option value="printable">Printable</option>
+            </select>
+            <input value={stepTag} onChange={(e) => setStepTag(e.target.value)} placeholder="Label (optional)" className="px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
+          </div>
           <label className="flex flex-col items-center justify-center gap-1.5 py-6 rounded-lg cursor-pointer text-center">
             {uploading ? <Loader2 className="h-6 w-6 text-indigo-400 animate-spin" /> : <UploadCloud className="h-6 w-6 text-muted-foreground" />}
             <span className="text-sm text-foreground">{dragOver ? "Drop files to upload" : "Drag & drop files here, or click to browse"}</span>
@@ -317,6 +325,9 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${f.access_type === "printable" ? "bg-indigo-500/15 text-indigo-400" : "bg-muted text-muted-foreground"}`}>
+                      {f.access_type === "printable" ? "Printable" : "View Only"}
+                    </span>
                     <Eye className="h-4 w-4 text-muted-foreground" />
                     {canManage && <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteFile(f.id); }} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>}
                   </div>

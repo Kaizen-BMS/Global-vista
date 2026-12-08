@@ -20,7 +20,15 @@ export default function CreateGroupModal({ onClose, onCreated }) {
   const [students, setStudents] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [selected, setSelected] = useState([]);
+  const [classFilter, setClassFilter] = useState(""); // "" | "11" | "12"
   const [saving, setSaving] = useState(false);
+
+  const visibleStudents = classFilter ? students.filter((s) => String(s.class || "").includes(classFilter)) : students;
+
+  function selectAllByClass(cls) {
+    const ids = students.filter((s) => String(s.class || "").includes(cls)).map((s) => s.id);
+    setSelected((prev) => [...new Set([...prev, ...ids])].slice(0, MAX_GROUP_SIZE));
+  }
 
   const loadCandidates = useCallback(async (t) => {
     setLoadingStudents(true);
@@ -73,12 +81,23 @@ export default function CreateGroupModal({ onClose, onCreated }) {
               <p className="text-muted-foreground text-xs">Select up to {MAX_GROUP_SIZE} students</p>
               <p className="text-xs text-foreground">{selected.length} / {MAX_GROUP_SIZE}</p>
             </div>
+            <div className="flex items-center gap-1.5 mb-2">
+              {[{ v: "", label: "All" }, { v: "11", label: "11th" }, { v: "12", label: "12th" }].map((f) => (
+                <button key={f.v} type="button" onClick={() => setClassFilter(f.v)}
+                  className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${classFilter === f.v ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                  {f.label}
+                </button>
+              ))}
+              <span className="flex-1" />
+              <button type="button" onClick={() => selectAllByClass("11")} className="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Select all 11th</button>
+              <button type="button" onClick={() => selectAllByClass("12")} className="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Select all 12th</button>
+            </div>
             <div className="border border-border rounded-lg divide-y divide-border max-h-64 overflow-y-auto">
               {loadingStudents ? (
                 <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 text-muted-foreground animate-spin" /></div>
-              ) : students.length === 0 ? (
-                <p className="text-muted-foreground text-xs text-center py-6">No students with this stream yet.</p>
-              ) : students.map((s) => (
+              ) : visibleStudents.length === 0 ? (
+                <p className="text-muted-foreground text-xs text-center py-6">No students match this filter.</p>
+              ) : visibleStudents.map((s) => (
                 <label key={s.id} className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-muted/40">
                   <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} className="cursor-pointer" />
                   <span className="text-foreground">{s.name}</span>

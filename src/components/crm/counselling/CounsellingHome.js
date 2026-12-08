@@ -5,11 +5,12 @@ import { toast } from "sonner";
 import { Users, Search, Plus, Loader2 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
+import IntroductoryWorkshopTab from "@/components/crm/counselling/IntroductoryWorkshopTab";
 import { openPathAcrossCompanies } from "@/lib/helpers/peekLead";
 
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
 
-export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null }) {
+export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stages = [] }) {
   const router = useRouter();
   const [tab, setTab] = useState("groups");
   const [groups, setGroups] = useState(initialGroups);
@@ -68,7 +69,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-1 border-b border-border">
-        {[{ k: "groups", label: "Micro-Group Workshops" }, { k: "individual", label: "Individual Counselling" }].map((t) => (
+        {[{ k: "introductory", label: "Introductory Workshop" }, { k: "groups", label: "Micro-Group Workshops" }, { k: "individual", label: "Individual Counselling" }].map((t) => (
           <button key={t.k} type="button" onClick={() => setTab(t.k)}
             className={`px-4 py-2.5 text-sm font-medium cursor-pointer border-b-2 transition ${tab === t.k ? "border-indigo-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
             {t.label}
@@ -76,7 +77,9 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
         ))}
       </div>
 
-      {tab === "groups" ? (
+      {tab === "introductory" ? (
+        <IntroductoryWorkshopTab stages={stages} />
+      ) : tab === "groups" ? (
         <div className="space-y-4">
           <div className="flex justify-end">
             <button type="button" onClick={() => setShowCreate(true)} className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium cursor-pointer">
