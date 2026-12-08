@@ -496,6 +496,11 @@ export async function provisionCompany(input, operatorId) {
           options: ["Within District", "Within Punjab", "Outside Punjab (within India)", "Abroad"],
           required: false,
         },
+        {
+          key: "final_outcome", label: "Final Outcome (Post-12th)", type: "select",
+          options: ["Joined Higher Education", "Did Not Join", "Result Pending"],
+          required: false,
+        },
       ];
       for (let i = 0; i < studentInfoFields.length; i++) {
         const f = studentInfoFields[i];

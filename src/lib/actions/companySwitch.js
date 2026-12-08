@@ -11,6 +11,7 @@ import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
+import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL } from "@/lib/modules/crm/actions/udaanStatistics";
 import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
 
 // The permanent super-admin account can always switch (unchanged default);
@@ -1016,6 +1017,48 @@ export async function getAggregatedProjectMilestoneProgress(session) {
   }
   const schools = [...byCompany.values()].map((s) => ({ ...s, completionPct: s.total ? Math.round((s.completed / s.total) * 1000) / 10 : 0 }));
   return { schools };
+}
+
+export async function getAggregatedProjectUdaanStats(session, filters = {}) {
+  const ids = await aggregatedCompanyIds(session);
+  const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
+  const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
+  const params = [ids, ...filterParams];
+
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM leads l WHERE ${whereSql}`, params);
+
+  const [byOutcome] = await pool.query(
+    `SELECT COALESCE(cfv_final_outcome.value, '${NOT_RECORDED_LABEL}') AS label, COUNT(*) AS count
+     FROM leads l ${singleFieldJoin("final_outcome")} WHERE ${whereSql}
+     GROUP BY COALESCE(cfv_final_outcome.value, '${NOT_RECORDED_LABEL}') ORDER BY label`,
+    params
+  );
+  const joined = byOutcome.find((r) => r.label === JOINED_LABEL)?.count || 0;
+  const recorded = byOutcome.filter((r) => r.label !== NOT_RECORDED_LABEL).reduce((s, r) => s + r.count, 0);
+  const joinedPct = recorded > 0 ? Math.round((joined / recorded) * 1000) / 10 : null;
+
+  const [genderRows] = await pool.query(
+    `SELECT COALESCE(l.gender, 'Not Set') AS groupLabel, COALESCE(cfv_final_outcome.value, '${NOT_RECORDED_LABEL}') AS outcome, COUNT(*) AS count
+     FROM leads l ${singleFieldJoin("final_outcome")} WHERE ${whereSql} GROUP BY groupLabel, outcome`,
+    params
+  );
+  const [streamRows] = await pool.query(
+    `SELECT COALESCE(cfv_stream.value, 'Not Set') AS groupLabel, COALESCE(cfv_final_outcome.value, '${NOT_RECORDED_LABEL}') AS outcome, COUNT(*) AS count
+     FROM leads l ${singleFieldJoin("stream")} ${singleFieldJoin("final_outcome")} WHERE ${whereSql} GROUP BY groupLabel, outcome`,
+    params
+  );
+  const [schoolRows] = await pool.query(
+    `SELECT l.company_id AS companyId, co.name AS groupLabel, COALESCE(cfv_final_outcome.value, '${NOT_RECORDED_LABEL}') AS outcome, COUNT(*) AS count
+     FROM leads l LEFT JOIN companies co ON co.id = l.company_id ${singleFieldJoin("final_outcome")} WHERE ${whereSql} GROUP BY l.company_id, co.name, outcome`,
+    params
+  );
+
+  return {
+    total, joined, recorded, joinedPct, byOutcome,
+    byGender: summarizeOutcomeRows(genderRows, "groupLabel"),
+    byStream: summarizeOutcomeRows(streamRows, "groupLabel"),
+    bySchool: summarizeOutcomeRows(schoolRows, "groupLabel"),
+  };
 }
 
 export async function getAggregatedProjectImpactSummary(session, filters = {}) {

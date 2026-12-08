@@ -6,6 +6,7 @@ const TABS = [
   { href: "/workspace/reports/insights", label: "Overview" },
   { href: "/workspace/reports/insights/daily", label: "Daily Summary" },
   { href: "/workspace/reports/insights/monthly", label: "Monthly MSR" },
+  { href: "/workspace/reports/insights/outcomes", label: "Project Outcomes" },
 ];
 
 /** Carries the Owner-only schoolIds param across tabs, since "view these
