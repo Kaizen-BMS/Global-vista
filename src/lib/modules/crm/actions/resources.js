@@ -113,9 +113,13 @@ export async function deleteResourceFile(session, fileId, actorId) {
   await logActivity({ userId: actorId, module: "resources", action: "file_delete", entityType: "resource_file", entityId: fileId, companyId: ownerId, description: `Deleted "${file.file_name}"` });
 }
 
-export async function getResourceFileDownloadUrl(session, fileId) {
+/** Resources material is view-only by design — GVE stocks this library
+ * for schools/counsellors to read during a session, not to copy out, so
+ * this always mints an "inline" signed URL (renders in the browser) and
+ * never an "attachment" one that would force a save-to-disk download. */
+export async function getResourceFileViewUrl(session, fileId) {
   const ownerId = await resolveOwningCompanyId(session);
   const [[file]] = await pool.query(`SELECT file_url, file_name FROM resource_files WHERE id=? AND company_id=? AND is_deleted=0`, [fileId, ownerId]);
   if (!file) { const e = new Error("File not found."); e.status = 404; throw e; }
-  return { url: await getFileUrl(file.file_url), fileName: file.file_name };
+  return { url: await getFileUrl(file.file_url, 300, "inline"), fileName: file.file_name };
 }

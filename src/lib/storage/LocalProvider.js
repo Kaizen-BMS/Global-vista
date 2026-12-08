@@ -40,15 +40,19 @@ export class LocalProvider extends StorageProvider {
     }
   }
 
-  async getSignedUrl(key, expiresInSeconds = 300) {
+  async getSignedUrl(key, expiresInSeconds = 300, disposition = "attachment") {
     // Local provider "signed URL" is a short-lived signed token
     // resolved by a dedicated download route — not a direct file path.
+    // disposition is part of the signed payload (not just a query param
+    // the caller can flip) so a link minted "inline" (view-only, e.g.
+    // Resources material) can't be turned into a forced download by
+    // editing the URL.
+    const expiresAt = Date.now() + expiresInSeconds * 1000;
     const token = crypto
       .createHmac("sha256", process.env.CRM_JWT_SECRET || "dev-secret")
-      .update(`${key}:${Date.now() + expiresInSeconds * 1000}`)
+      .update(`${key}:${expiresAt}:${disposition}`)
       .digest("hex");
-    const expiresAt = Date.now() + expiresInSeconds * 1000;
-    return `/api/storage/download?key=${encodeURIComponent(key)}&expires=${expiresAt}&token=${token}`;
+    return `/api/storage/download?key=${encodeURIComponent(key)}&expires=${expiresAt}&disposition=${disposition}&token=${token}`;
   }
 
   async exists(key) {

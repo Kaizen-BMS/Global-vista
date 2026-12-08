@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Folder, FolderPlus, ChevronLeft, FileText, FileAudio, FileVideo, FileImage, File, UploadCloud, Trash2, Download, Loader2, X } from "lucide-react";
+import { Folder, FolderPlus, ChevronLeft, FileText, FileAudio, FileVideo, FileImage, File, UploadCloud, Trash2, Eye, Loader2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { formatBytes } from "@/lib/helpers/formatBytes";
 
@@ -107,13 +107,14 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
     } catch (err) { toast.error(err.message); } finally { setUploading(false); e.target.value = ""; }
   }
 
-  async function handleDownload(fileId, fileName) {
+  // Resources material is view-only — opens in a new tab via a signed
+  // "inline" URL, never triggers a save-to-disk download.
+  async function handleView(fileId) {
     try {
       const res = await apiFetch(`/api/resources/files/${fileId}`);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to get download link.");
-      const a = document.createElement("a");
-      a.href = data.url; a.download = fileName; a.click();
+      if (!res.ok) throw new Error(data.error || "Failed to open file.");
+      window.open(data.url, "_blank", "noopener,noreferrer");
     } catch (err) { toast.error(err.message); }
   }
 
@@ -233,7 +234,7 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <button type="button" onClick={() => handleDownload(f.id, f.file_name)} className="text-muted-foreground hover:text-indigo-400 cursor-pointer" aria-label="Download"><Download className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => handleView(f.id)} className="text-muted-foreground hover:text-indigo-400 cursor-pointer" aria-label="View"><Eye className="h-4 w-4" /></button>
                     {canManage && <button type="button" onClick={() => handleDeleteFile(f.id)} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>}
                   </div>
                 </div>

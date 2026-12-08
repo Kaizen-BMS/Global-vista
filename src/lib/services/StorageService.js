@@ -47,8 +47,8 @@ export async function deleteFile(key) {
   await getProvider().delete(key);
 }
 
-export async function getFileUrl(key, expiresInSeconds = 300) {
-  return getProvider().getSignedUrl(key, expiresInSeconds);
+export async function getFileUrl(key, expiresInSeconds = 300, disposition = "attachment") {
+  return getProvider().getSignedUrl(key, expiresInSeconds, disposition);
 }
 
 export async function fileExists(key) {
