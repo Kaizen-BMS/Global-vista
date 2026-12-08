@@ -1,5 +1,5 @@
-import { Users, ShieldCheck, Settings, ScrollText, UserCircle, Building2, LayoutDashboard, FileText, Bell, Contact2, BarChart3, CalendarClock, ClipboardList, Package, Activity, CreditCard, MessageSquare, MessageSquareWarning, Lightbulb, Newspaper, Megaphone, Tag, Handshake, BookOpen } from "lucide-react";
-export const ICON_MAP = { Users, ShieldCheck, Settings, ScrollText, UserCircle, Building2, LayoutDashboard, FileText, Bell, Contact2, BarChart3, CalendarClock, ClipboardList, Package, Activity, CreditCard, MessageSquare, MessageSquareWarning, Lightbulb, Newspaper, Megaphone, Tag, Handshake, BookOpen };
+import { Users, ShieldCheck, Settings, ScrollText, UserCircle, Building2, LayoutDashboard, FileText, Bell, Contact2, BarChart3, CalendarClock, ClipboardList, Package, Activity, CreditCard, MessageSquare, MessageSquareWarning, Lightbulb, Newspaper, Megaphone, Tag, Handshake, BookOpen, FolderOpen, GraduationCap } from "lucide-react";
+export const ICON_MAP = { Users, ShieldCheck, Settings, ScrollText, UserCircle, Building2, LayoutDashboard, FileText, Bell, Contact2, BarChart3, CalendarClock, ClipboardList, Package, Activity, CreditCard, MessageSquare, MessageSquareWarning, Lightbulb, Newspaper, Megaphone, Tag, Handshake, BookOpen, FolderOpen, GraduationCap };
 
 export const PLATFORM_NAV_ITEMS = [
   { href: "/platform", label: "Dashboard", icon: "LayoutDashboard" },
@@ -19,6 +19,7 @@ export const ALL_NAV_ITEMS = [
   { href: "/workspace/lead-management", label: "Leads", icon: "Contact2", permission: "leads.view" },
   { href: "/workspace/lead-forms", label: "Query Forms", icon: "ClipboardList", permission: "leads.view" },
   { href: "/workspace/followups", label: "Follow-ups", icon: "CalendarClock", permission: "leads.view" },
+  { href: "/workspace/resources", label: "Resources", icon: "FolderOpen", permission: "workshops.manage" },
   { href: "/workspace/reports", label: "Reports", icon: "BarChart3", permission: null, module: "reports" },
   { href: "/workspace/users", label: "Employees", icon: "Users", permission: "users.view" },
   { href: "/workspace/roles", label: "Roles", icon: "ShieldCheck", permission: "roles.manage" },

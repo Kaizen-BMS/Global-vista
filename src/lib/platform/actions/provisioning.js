@@ -488,6 +488,14 @@ export async function provisionCompany(input, operatorId) {
           required: false,
         },
         { key: "previous_year_percentage", label: "Previous Year Percentage", type: "text", options: null, required: false },
+        { key: "career_choice_1", label: "Career Choice 1", type: "text", options: null, required: false },
+        { key: "career_choice_2", label: "Career Choice 2", type: "text", options: null, required: false },
+        { key: "career_choice_3", label: "Career Choice 3", type: "text", options: null, required: false },
+        {
+          key: "preferred_study_location", label: "Preferred Study Location", type: "select",
+          options: ["Within District", "Within Punjab", "Outside Punjab (within India)", "Abroad"],
+          required: false,
+        },
       ];
       for (let i = 0; i < studentInfoFields.length; i++) {
         const f = studentInfoFields[i];

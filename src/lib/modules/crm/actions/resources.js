@@ -1,0 +1,121 @@
+import "server-only";
+import { pool } from "@/lib/db";
+import { logActivity } from "@/lib/activityLog";
+import { uploadFile, deleteFile, getFileUrl } from "@/lib/services/StorageService";
+import { isSuperAdminAccount } from "@/lib/helpers/permissions";
+
+const MAX_SIZE_BYTES = 200 * 1024 * 1024; // 200MB — covers PPT/video material, not just PDFs
+const EXT_TYPE = {
+  pdf: "pdf", ppt: "ppt", pptx: "ppt",
+  mp3: "audio", wav: "audio", m4a: "audio",
+  mp4: "video", webm: "video", mov: "video",
+  jpg: "image", jpeg: "image", png: "image", webp: "image",
+};
+
+/**
+ * The Resources Drive is a SINGLE shared tree owned by Global Vista
+ * Educators (whichever company_id is the one with can_create_child_companies
+ * set — GVE stocks it once, every school reads the same material, matching
+ * the client's "material bhi hum hi provide kar rahe hai" instruction).
+ * Schools never get their own tree, so every read below is scoped to the
+ * OWNING company's id, not the reading session's own company_id.
+ */
+function assertCanManageResources(session) {
+  if (!isSuperAdminAccount(session) || !session.can_create_child_companies) {
+    const e = new Error("Only Global Vista can add or remove Resources material.");
+    e.status = 403;
+    throw e;
+  }
+}
+
+/** Every school and GVE itself read the same tree — owned by whichever
+ * company_id this session resolves to as "home" when it's GVE, or by this
+ * school's own parent when it's a child company. */
+async function resolveOwningCompanyId(session) {
+  if (session.can_create_child_companies) return session.home_company_id || session.company_id;
+  if (session.is_child_company && session.parent_company_id) return session.parent_company_id;
+  return session.company_id;
+}
+
+export async function listResourceFolders(session, { workshopType = null } = {}) {
+  const ownerId = await resolveOwningCompanyId(session);
+  const [rows] = await pool.query(
+    `SELECT id, parent_folder_id, name, workshop_type, display_order
+     FROM resource_folders WHERE company_id = ? AND is_deleted = 0
+     ${workshopType ? "AND (workshop_type = ? OR workshop_type IS NULL)" : ""}
+     ORDER BY display_order ASC, name ASC`,
+    workshopType ? [ownerId, workshopType] : [ownerId]
+  );
+  return rows;
+}
+
+export async function createResourceFolder(session, { name, parentFolderId = null, workshopType = null }, actorId) {
+  assertCanManageResources(session);
+  const trimmed = String(name || "").trim();
+  if (!trimmed) { const e = new Error("Folder name is required."); e.status = 400; throw e; }
+  const ownerId = await resolveOwningCompanyId(session);
+  const [result] = await pool.query(
+    `INSERT INTO resource_folders (company_id, parent_folder_id, name, workshop_type, created_by, updated_by) VALUES (?,?,?,?,?,?)`,
+    [ownerId, parentFolderId || null, trimmed, workshopType || null, actorId, actorId]
+  );
+  await logActivity({ userId: actorId, module: "resources", action: "folder_create", entityType: "resource_folder", entityId: result.insertId, companyId: ownerId, description: `Created folder "${trimmed}"` });
+  return result.insertId;
+}
+
+export async function deleteResourceFolder(session, folderId, actorId) {
+  assertCanManageResources(session);
+  const ownerId = await resolveOwningCompanyId(session);
+  await pool.query(`UPDATE resource_folders SET is_deleted=1, updated_by=? WHERE id=? AND company_id=?`, [actorId, folderId, ownerId]);
+  await logActivity({ userId: actorId, module: "resources", action: "folder_delete", entityType: "resource_folder", entityId: folderId, companyId: ownerId, description: "Deleted a folder" });
+}
+
+export async function listResourceFiles(session, folderId) {
+  const ownerId = await resolveOwningCompanyId(session);
+  const [[folder]] = await pool.query(`SELECT id FROM resource_folders WHERE id=? AND company_id=? AND is_deleted=0`, [folderId, ownerId]);
+  if (!folder) { const e = new Error("Folder not found."); e.status = 404; throw e; }
+  const [rows] = await pool.query(
+    `SELECT id, file_name, file_type, file_size, step_tag, created_at
+     FROM resource_files WHERE folder_id = ? AND is_deleted = 0 ORDER BY created_at DESC`,
+    [folderId]
+  );
+  return rows;
+}
+
+export async function uploadResourceFile(session, { folderId, stepTag = null, file }, actorId) {
+  assertCanManageResources(session);
+  const ownerId = await resolveOwningCompanyId(session);
+  const [[folder]] = await pool.query(`SELECT id FROM resource_folders WHERE id=? AND company_id=? AND is_deleted=0`, [folderId, ownerId]);
+  if (!folder) { const e = new Error("Folder not found."); e.status = 404; throw e; }
+
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  const fileType = EXT_TYPE[ext];
+  if (!fileType) { const e = new Error(`File type not allowed. Use: ${Object.keys(EXT_TYPE).join(", ")}.`); e.status = 400; throw e; }
+  if (file.size > MAX_SIZE_BYTES) { const e = new Error(`File exceeds ${MAX_SIZE_BYTES / 1024 / 1024}MB limit.`); e.status = 400; throw e; }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const { key } = await uploadFile({ companyId: ownerId, category: "resources", buffer, fileName: file.name, mimeType: file.type, maxSizeBytes: MAX_SIZE_BYTES });
+
+  const [result] = await pool.query(
+    `INSERT INTO resource_files (folder_id, company_id, file_name, file_url, file_type, file_size, step_tag, created_by) VALUES (?,?,?,?,?,?,?,?)`,
+    [folderId, ownerId, file.name, key, fileType, file.size, stepTag || null, actorId]
+  );
+  await logActivity({ userId: actorId, module: "resources", action: "file_upload", entityType: "resource_file", entityId: result.insertId, companyId: ownerId, description: `Uploaded "${file.name}"` });
+  return result.insertId;
+}
+
+export async function deleteResourceFile(session, fileId, actorId) {
+  assertCanManageResources(session);
+  const ownerId = await resolveOwningCompanyId(session);
+  const [[file]] = await pool.query(`SELECT file_url, file_name FROM resource_files WHERE id=? AND company_id=?`, [fileId, ownerId]);
+  if (!file) { const e = new Error("File not found."); e.status = 404; throw e; }
+  await pool.query(`UPDATE resource_files SET is_deleted=1 WHERE id=? AND company_id=?`, [fileId, ownerId]);
+  deleteFile(file.file_url).catch((err) => console.error("Resource file delete failed:", err.message));
+  await logActivity({ userId: actorId, module: "resources", action: "file_delete", entityType: "resource_file", entityId: fileId, companyId: ownerId, description: `Deleted "${file.file_name}"` });
+}
+
+export async function getResourceFileDownloadUrl(session, fileId) {
+  const ownerId = await resolveOwningCompanyId(session);
+  const [[file]] = await pool.query(`SELECT file_url, file_name FROM resource_files WHERE id=? AND company_id=? AND is_deleted=0`, [fileId, ownerId]);
+  if (!file) { const e = new Error("File not found."); e.status = 404; throw e; }
+  return { url: await getFileUrl(file.file_url), fileName: file.file_name };
+}
