@@ -1,0 +1,108 @@
+import "server-only";
+import { pool } from "@/lib/db";
+import { logActivity } from "@/lib/activityLog";
+import { NOT_DELETED } from "@/lib/helpers/db";
+
+const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
+const MAX_GROUP_SIZE = 20;
+
+/**
+ * "Just like WhatsApp Group creation": pick a theme, pick up to 20
+ * students, name is fully computed — never typed by the counsellor. The
+ * sequence number and the 11th/12th breakdown are a SNAPSHOT taken at
+ * creation time (not a live count), matching the spec's own naming
+ * example exactly ("Medical Micro Group Workshop - 2 (Count of 11th=?,
+ * 12th=?)") — re-deriving it later from current membership would make
+ * the stored name silently drift from what was actually created.
+ */
+export async function createCounsellingGroup(session, { theme, leadIds }, actorId) {
+  if (!THEME_LABEL[theme]) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
+  const ids = [...new Set((leadIds || []).map(Number).filter(Boolean))];
+  if (ids.length === 0) { const e = new Error("Select at least one student."); e.status = 400; throw e; }
+  if (ids.length > MAX_GROUP_SIZE) { const e = new Error(`A Micro Group can have at most ${MAX_GROUP_SIZE} students.`); e.status = 400; throw e; }
+
+  const [leadRows] = await pool.query(`SELECT id FROM leads WHERE id IN (?) AND company_id = ? AND ${NOT_DELETED}`, [ids, session.company_id]);
+  if (leadRows.length !== ids.length) { const e = new Error("One or more selected students were not found."); e.status = 400; throw e; }
+
+  const [classRows] = await pool.query(
+    `SELECT lcfv.lead_id, lcfv.value FROM lead_custom_field_values lcfv
+     JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id
+     WHERE lcf.field_key = 'class' AND lcf.company_id = ? AND lcfv.lead_id IN (?)`,
+    [session.company_id, ids]
+  );
+  let count11 = 0, count12 = 0;
+  for (const r of classRows) {
+    if (String(r.value).includes("11")) count11++;
+    else if (String(r.value).includes("12")) count12++;
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[{ existing }]] = await conn.query(
+      `SELECT COUNT(*) AS existing FROM counselling_groups WHERE company_id = ? AND theme = ? AND is_deleted = 0`,
+      [session.company_id, theme]
+    );
+    const sequenceNumber = existing + 1;
+    const displayName = `${THEME_LABEL[theme]} Micro Group Workshop - ${sequenceNumber} (Count of 11th=${count11}, 12th=${count12})`;
+
+    const [result] = await conn.query(
+      `INSERT INTO counselling_groups (company_id, theme, sequence_number, display_name, created_by) VALUES (?,?,?,?,?)`,
+      [session.company_id, theme, sequenceNumber, displayName, actorId]
+    );
+    const groupId = result.insertId;
+    for (const leadId of ids) {
+      await conn.query(`INSERT INTO counselling_group_members (group_id, lead_id) VALUES (?,?)`, [groupId, leadId]);
+    }
+    await conn.commit();
+
+    await logActivity({ userId: actorId, module: "counselling", action: "group_create", entityType: "counselling_group", entityId: groupId, companyId: session.company_id, description: `Created "${displayName}"` });
+    return { id: groupId, displayName };
+  } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
+}
+
+export async function listCounsellingGroups(session) {
+  const [rows] = await pool.query(
+    `SELECT g.id, g.theme, g.sequence_number, g.display_name, g.created_at,
+            (SELECT COUNT(*) FROM counselling_group_members m WHERE m.group_id = g.id) AS memberCount,
+            (SELECT COUNT(*) FROM counselling_sessions s WHERE s.group_id = g.id AND s.status = 'completed') AS completedSessions
+     FROM counselling_groups g WHERE g.company_id = ? AND g.is_deleted = 0 ORDER BY g.created_at DESC`,
+    [session.company_id]
+  );
+  return rows;
+}
+
+export async function getCounsellingGroupDetail(session, groupId) {
+  const [[group]] = await pool.query(`SELECT * FROM counselling_groups WHERE id = ? AND company_id = ? AND is_deleted = 0`, [groupId, session.company_id]);
+  if (!group) { const e = new Error("Group not found."); e.status = 404; throw e; }
+  const [members] = await pool.query(
+    `SELECT l.id AS leadId, l.name,
+            (SELECT lcfv.value FROM lead_custom_field_values lcfv JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id
+             WHERE lcf.field_key = 'class' AND lcf.company_id = ? AND lcfv.lead_id = l.id LIMIT 1) AS class
+     FROM counselling_group_members m JOIN leads l ON l.id = m.lead_id
+     WHERE m.group_id = ? ORDER BY l.name ASC`,
+    [session.company_id, groupId]
+  );
+  return { group, members };
+}
+
+/** Candidate roster for a new group: active students in this company whose
+ * `stream` custom field matches the chosen theme — the spec is explicit
+ * that a Micro Group is theme-pure ("Medical Micro Group" only has Medical
+ * stream students), not a mixed pick from the whole school. */
+export async function listCandidateStudentsForTheme(session, theme) {
+  const streamValue = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" }[theme];
+  if (!streamValue) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
+  const [rows] = await pool.query(
+    `SELECT l.id, l.name,
+            (SELECT lcfv.value FROM lead_custom_field_values lcfv JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id
+             WHERE lcf.field_key = 'class' AND lcf.company_id = ? AND lcfv.lead_id = l.id LIMIT 1) AS class
+     FROM leads l
+     JOIN lead_custom_field_values lcfv ON lcfv.lead_id = l.id
+     JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id AND lcf.field_key = 'stream' AND lcf.company_id = ?
+     WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ?
+     ORDER BY l.name ASC`,
+    [session.company_id, session.company_id, session.company_id, streamValue]
+  );
+  return rows;
+}

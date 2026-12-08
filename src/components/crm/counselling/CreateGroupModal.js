@@ -1,0 +1,101 @@
+"use client";
+import { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
+import { Loader2, X } from "lucide-react";
+import { apiFetch } from "@/components/shared/apiClient";
+
+const THEMES = [
+  { value: "medical", label: "Medical" },
+  { value: "non_medical", label: "Non-Medical" },
+  { value: "commerce", label: "Commerce" },
+  { value: "arts", label: "Arts" },
+];
+const MAX_GROUP_SIZE = 20;
+
+// "Just like WhatsApp Group creation": theme first, then a capped
+// multi-select of students — the group's name is entirely computed
+// server-side, never typed here.
+export default function CreateGroupModal({ onClose, onCreated }) {
+  const [theme, setTheme] = useState("");
+  const [students, setStudents] = useState([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [saving, setSaving] = useState(false);
+
+  const loadCandidates = useCallback(async (t) => {
+    setLoadingStudents(true);
+    setSelected([]);
+    try {
+      const res = await apiFetch(`/api/counselling/candidates?theme=${t}`);
+      const data = await res.json().catch(() => ({}));
+      setStudents(res.ok ? data.students || [] : []);
+    } finally { setLoadingStudents(false); }
+  }, []);
+
+  useEffect(() => { if (theme) loadCandidates(theme); }, [theme, loadCandidates]);
+
+  function toggle(id) {
+    setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < MAX_GROUP_SIZE ? [...prev, id] : prev);
+  }
+
+  async function submit() {
+    if (!theme || selected.length === 0) return;
+    setSaving(true);
+    try {
+      const res = await apiFetch("/api/counselling/groups", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme, leadIds: selected }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to create group.");
+      toast.success(`"${data.displayName}" created.`);
+      onCreated();
+    } catch (err) { toast.error(err.message); } finally { setSaving(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-background border border-border rounded-xl shadow-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between">
+          <p className="text-foreground font-medium">New Micro Group Workshop</p>
+          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="h-4 w-4" /></button>
+        </div>
+
+        <select value={theme} onChange={(e) => setTheme(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm cursor-pointer">
+          <option value="">Select a theme…</option>
+          {THEMES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+
+        {theme && (
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <p className="text-muted-foreground text-xs">Select up to {MAX_GROUP_SIZE} students</p>
+              <p className="text-xs text-foreground">{selected.length} / {MAX_GROUP_SIZE}</p>
+            </div>
+            <div className="border border-border rounded-lg divide-y divide-border max-h-64 overflow-y-auto">
+              {loadingStudents ? (
+                <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 text-muted-foreground animate-spin" /></div>
+              ) : students.length === 0 ? (
+                <p className="text-muted-foreground text-xs text-center py-6">No students with this stream yet.</p>
+              ) : students.map((s) => (
+                <label key={s.id} className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-muted/40">
+                  <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} className="cursor-pointer" />
+                  <span className="text-foreground">{s.name}</span>
+                  {s.class && <span className="text-muted-foreground text-xs">{s.class}</span>}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground cursor-pointer">Cancel</button>
+          <button type="button" onClick={submit} disabled={saving || !theme || selected.length === 0} className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium disabled:opacity-60 cursor-pointer">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />} Create Group
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

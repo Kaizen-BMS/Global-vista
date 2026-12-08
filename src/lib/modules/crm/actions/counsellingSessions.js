@@ -1,0 +1,112 @@
+import "server-only";
+import { pool } from "@/lib/db";
+import { logActivity } from "@/lib/activityLog";
+import { NOT_DELETED } from "@/lib/helpers/db";
+import { listSessionMedia } from "@/lib/modules/crm/actions/sessionMedia";
+
+const SESSION_TYPES = new Set(["micro_group", "individual"]);
+
+export async function startSession(session, { sessionType, groupId, leadId }, actorId) {
+  if (!SESSION_TYPES.has(sessionType)) { const e = new Error("Invalid session type."); e.status = 400; throw e; }
+
+  if (sessionType === "micro_group") {
+    if (!groupId) { const e = new Error("A group is required for a Micro-Group session."); e.status = 400; throw e; }
+    const [[group]] = await pool.query(`SELECT id FROM counselling_groups WHERE id = ? AND company_id = ? AND is_deleted = 0`, [groupId, session.company_id]);
+    if (!group) { const e = new Error("Group not found."); e.status = 404; throw e; }
+  } else {
+    if (!leadId) { const e = new Error("A student is required for an Individual Counselling session."); e.status = 400; throw e; }
+    const [[lead]] = await pool.query(`SELECT id FROM leads WHERE id = ? AND company_id = ? AND ${NOT_DELETED}`, [leadId, session.company_id]);
+    if (!lead) { const e = new Error("Student not found."); e.status = 404; throw e; }
+  }
+
+  const [result] = await pool.query(
+    `INSERT INTO counselling_sessions (company_id, session_type, group_id, lead_id, counsellor_id, created_by)
+     VALUES (?,?,?,?,?,?)`,
+    [session.company_id, sessionType, sessionType === "micro_group" ? groupId : null, sessionType === "individual" ? leadId : null, actorId, actorId]
+  );
+  await logActivity({ userId: actorId, module: "counselling", action: "session_start", entityType: "counselling_session", entityId: result.insertId, companyId: session.company_id, description: `Started a ${sessionType === "micro_group" ? "Micro-Group" : "Individual"} counselling session` });
+  return result.insertId;
+}
+
+async function assertOwnActiveSession(session, sessionId) {
+  const [[row]] = await pool.query(`SELECT id, status FROM counselling_sessions WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
+  if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
+  if (row.status !== "in_progress") { const e = new Error("This session has already been completed."); e.status = 400; throw e; }
+  return row;
+}
+
+/**
+ * Step 1 and 2 pair a Resources file with the counsellor's own notes
+ * ("discuss Resource Step 1", "discuss + share print of Resource Step
+ * 2"); Step 3 is the counsellor's record of the "Three Selected
+ * careers" and has no resource of its own, per the spec.
+ */
+export async function saveSessionStep(session, sessionId, step, { resourceFileId = null, notes = null }, actorId) {
+  await assertOwnActiveSession(session, sessionId);
+  if (![1, 2, 3].includes(Number(step))) { const e = new Error("Invalid step."); e.status = 400; throw e; }
+
+  if (Number(step) === 3) {
+    await pool.query(`UPDATE counselling_sessions SET step3_notes = ? WHERE id = ? AND company_id = ?`, [notes, sessionId, session.company_id]);
+  } else {
+    const col = Number(step) === 1 ? "step1" : "step2";
+    await pool.query(
+      `UPDATE counselling_sessions SET ${col}_resource_file_id = ?, ${col}_notes = ? WHERE id = ? AND company_id = ?`,
+      [resourceFileId, notes, sessionId, session.company_id]
+    );
+  }
+  await logActivity({ userId: actorId, module: "counselling", action: "session_step_save", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: `Saved Step ${step}` });
+}
+
+export async function completeSession(session, sessionId, actorId) {
+  await assertOwnActiveSession(session, sessionId);
+  await pool.query(`UPDATE counselling_sessions SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
+  await logActivity({ userId: actorId, module: "counselling", action: "session_complete", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: "Completed the counselling session" });
+}
+
+export async function listSessionsForGroup(session, groupId) {
+  const [rows] = await pool.query(
+    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName
+     FROM counselling_sessions s LEFT JOIN users u ON u.id = s.counsellor_id
+     WHERE s.group_id = ? AND s.company_id = ? ORDER BY s.started_at DESC`,
+    [groupId, session.company_id]
+  );
+  return rows;
+}
+
+export async function listSessionsForLead(session, leadId) {
+  const [rows] = await pool.query(
+    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName
+     FROM counselling_sessions s LEFT JOIN users u ON u.id = s.counsellor_id
+     WHERE s.lead_id = ? AND s.company_id = ? ORDER BY s.started_at DESC`,
+    [leadId, session.company_id]
+  );
+  return rows;
+}
+
+export async function getSessionDetail(session, sessionId) {
+  const [[row]] = await pool.query(
+    `SELECT s.*, u.name AS counsellorName, g.display_name AS groupName, l.name AS leadName,
+            f1.file_name AS step1ResourceName, f2.file_name AS step2ResourceName
+     FROM counselling_sessions s
+     LEFT JOIN users u ON u.id = s.counsellor_id
+     LEFT JOIN counselling_groups g ON g.id = s.group_id
+     LEFT JOIN leads l ON l.id = s.lead_id
+     LEFT JOIN resource_files f1 ON f1.id = s.step1_resource_file_id
+     LEFT JOIN resource_files f2 ON f2.id = s.step2_resource_file_id
+     WHERE s.id = ? AND s.company_id = ?`,
+    [sessionId, session.company_id]
+  );
+  if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
+
+  let members = null;
+  if (row.session_type === "micro_group" && row.group_id) {
+    const [memberRows] = await pool.query(
+      `SELECT l.id AS leadId, l.name FROM counselling_group_members m JOIN leads l ON l.id = m.lead_id WHERE m.group_id = ? ORDER BY l.name ASC`,
+      [row.group_id]
+    );
+    members = memberRows;
+  }
+
+  const media = await listSessionMedia(session, sessionId);
+  return { session: row, members, media };
+}
