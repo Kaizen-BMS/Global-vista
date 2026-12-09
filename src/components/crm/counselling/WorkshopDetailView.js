@@ -54,6 +54,15 @@ export default function WorkshopDetailView({ workshopSession, initialRoster, ini
     if (res.ok) setMedia(data.media || []);
   }
 
+  async function deleteMedia(mediaId) {
+    try {
+      const res = await apiFetch(`/api/workshops/sessions/${workshopSession.id}/media/${mediaId}`, { method: "DELETE" });
+      if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || "Failed to delete."); }
+      toast.success("Deleted.");
+      refreshMedia();
+    } catch (err) { toast.error(err.message); }
+  }
+
   const visibleRoster = classFilter ? roster.filter((r) => String(r.class || "").includes(classFilter)) : roster;
   const allStudentAttended = visibleRoster.length > 0 && visibleRoster.every((r) => r.studentAttended);
   const allParentAttended = visibleRoster.length > 0 && visibleRoster.every((r) => r.parentAttended);
@@ -115,9 +124,14 @@ export default function WorkshopDetailView({ workshopSession, initialRoster, ini
                   {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400" /> : <VideoIcon className="h-4 w-4 text-indigo-400" />}
                   {new Date(m.capturedAt).toLocaleString()}
                 </span>
-                <a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
-                  <LinkIcon className="h-3 w-3" /> Open
-                </a>
+                <span className="flex items-center gap-3 shrink-0">
+                  <a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
+                    <LinkIcon className="h-3 w-3" /> Open
+                  </a>
+                  <button type="button" onClick={() => deleteMedia(m.id)} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </span>
               </div>
             ))}
           </div>

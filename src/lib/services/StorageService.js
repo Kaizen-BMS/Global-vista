@@ -2,6 +2,7 @@ import "server-only";
 import { LocalProvider } from "@/lib/storage/LocalProvider";
 import { S3Provider } from "@/lib/storage/S3Provider";
 import { R2Provider } from "@/lib/storage/R2Provider";
+import { B2Provider } from "@/lib/storage/B2Provider";
 
 /**
  * The ONLY entry point business code should use for file storage. Never
@@ -18,6 +19,7 @@ function getProvider() {
   switch (driver) {
     case "s3": cachedProvider = new S3Provider(); break;
     case "r2": cachedProvider = new R2Provider(); break;
+    case "b2": cachedProvider = new B2Provider(); break;
     case "local":
     default: cachedProvider = new LocalProvider(); break;
   }

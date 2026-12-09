@@ -2,8 +2,9 @@ import "server-only";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED, paginate } from "@/lib/helpers/db";
-import { uploadFile, getFileUrl } from "@/lib/services/StorageService";
+import { uploadFile, getFileUrl, deleteFile } from "@/lib/services/StorageService";
 import { stampPhotoTimestamp } from "@/lib/modules/crm/actions/sessionMedia";
+import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
 
 const MEDIA_MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
 const MEDIA_MIME_TYPE = { "image/jpeg": "photo", "video/webm": "video" };
@@ -74,7 +75,7 @@ export async function getWorkshopSessionDetail(session, workshopSessionId) {
 }
 
 export async function saveWorkshopAttendance(session, workshopSessionId, rows, actorId) {
-  await assertWorkshopSessionOwned(session, workshopSessionId);
+  const workshopSession = await assertWorkshopSessionOwned(session, workshopSessionId);
   if (!Array.isArray(rows) || !rows.length) return;
 
   const conn = await pool.getConnection();
@@ -90,6 +91,29 @@ export async function saveWorkshopAttendance(session, workshopSessionId, rows, a
     }
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
+
+  // Completing the Introductory Workshop is what's supposed to move a
+  // student off that stage — without this, the same students keep
+  // showing up on every later Introductory Workshop roster, and nobody
+  // ever becomes visible to the Micro-Group candidate picker (see
+  // listCandidateStudentsForTheme's attendance check). Only workshops
+  // created against one specific stage can auto-advance (an "invite
+  // every active student" ad hoc workshop has no single stage to move
+  // students off), and only students actually ON that stage right now —
+  // never re-attempted for someone already moved on, and a student
+  // already on the last stage just silently stays put rather than
+  // blocking the rest of the save.
+  if (workshopSession.stage_name) {
+    const attendedIds = rows.filter((r) => r.studentAttended).map((r) => r.leadId);
+    for (const leadId of attendedIds) {
+      try {
+        const [[lead]] = await pool.query(`SELECT stage FROM leads WHERE id=? AND company_id=?`, [leadId, session.company_id]);
+        if (lead && lead.stage === workshopSession.stage_name) {
+          await moveToNextStage(session, leadId, actorId);
+        }
+      } catch { /* already on the last stage, or not a school session — leave them where they are */ }
+    }
+  }
 
   await logActivity({ userId: actorId, module: "leads", action: "workshop_attendance_save", entityType: "workshop_session", entityId: workshopSessionId, companyId: session.company_id, description: `Recorded attendance for ${rows.length} student(s)` });
 }
@@ -129,6 +153,16 @@ export async function captureWorkshopMedia(session, { workshopSessionId, buffer,
   );
   await logActivity({ userId: actorId, module: "leads", action: "workshop_media_capture", entityType: "workshop_session", entityId: workshopSessionId, companyId: session.company_id, description: `Captured a ${mediaType} during the workshop` });
   return { id: result.insertId, mediaType };
+}
+
+export async function deleteWorkshopMediaItem(session, workshopSessionId, mediaId) {
+  const [[row]] = await pool.query(
+    `SELECT file_url FROM workshop_session_media WHERE id = ? AND workshop_session_id = ? AND company_id = ?`,
+    [mediaId, workshopSessionId, session.company_id]
+  );
+  if (!row) { const e = new Error("Media not found."); e.status = 404; throw e; }
+  await pool.query(`DELETE FROM workshop_session_media WHERE id = ? AND company_id = ?`, [mediaId, session.company_id]);
+  deleteFile(row.file_url).catch((err) => console.error("Workshop media delete failed:", err.message));
 }
 
 export async function listWorkshopMedia(session, workshopSessionId) {

@@ -3,7 +3,7 @@ import crypto from "crypto";
 import sharp from "sharp";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
-import { uploadFile, getFileUrl, getFileBuffer } from "@/lib/services/StorageService";
+import { uploadFile, getFileUrl, getFileBuffer, deleteFile } from "@/lib/services/StorageService";
 
 const MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
 const MIME_TYPE = { "image/jpeg": "photo", "video/webm": "video" };
@@ -94,6 +94,23 @@ export async function captureSessionMedia(session, { sessionId, leadIds, buffer,
 
   await logActivity({ userId: actorId, module: "counselling", action: "media_capture", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: `Captured a ${mediaType} for ${ids.length} student(s)` });
   return rows;
+}
+
+/**
+ * One capture fans out into several rows (one per attendee, sharing the
+ * same file_url) — deleting the counsellor's chosen row alone would leave
+ * every other attendee's row pointing at a file that no longer exists, so
+ * this removes every row sharing that same (session_id, file_url) pair,
+ * then the one underlying file.
+ */
+export async function deleteSessionMediaCapture(session, sessionId, mediaId) {
+  const [[row]] = await pool.query(
+    `SELECT file_url FROM counselling_session_media WHERE id = ? AND session_id = ? AND company_id = ?`,
+    [mediaId, sessionId, session.company_id]
+  );
+  if (!row) { const e = new Error("Media not found."); e.status = 404; throw e; }
+  await pool.query(`DELETE FROM counselling_session_media WHERE session_id = ? AND file_url = ? AND company_id = ?`, [sessionId, row.file_url, session.company_id]);
+  deleteFile(row.file_url).catch((err) => console.error("Session media delete failed:", err.message));
 }
 
 export async function listSessionMedia(session, sessionId) {

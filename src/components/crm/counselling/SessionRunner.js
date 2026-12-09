@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock } from "lucide-react";
+import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock, Trash2 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
 import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
@@ -227,6 +227,8 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
   const [savingStep, setSavingStep] = useState(null);
   const [completing, setCompleting] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [pausedMs, setPausedMs] = useState(0);
+  const [pauseStartedAt, setPauseStartedAt] = useState(null);
   const [now, setNow] = useState(() => Date.now());
   const active = session.status === "in_progress";
 
@@ -236,10 +238,30 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
     return () => clearInterval(t);
   }, [active]);
 
+  // Pausing only stopped the camera before — the displayed/live duration
+  // kept ticking the whole time since it was computed straight off
+  // started_at. Track accumulated paused time and subtract it (plus
+  // whatever's elapsed in the CURRENT pause, if one is active) so the
+  // counter actually freezes while paused.
+  function togglePause() {
+    setPaused((p) => {
+      const next = !p;
+      if (next) {
+        setPauseStartedAt(Date.now());
+      } else if (pauseStartedAt) {
+        setPausedMs((m) => m + (Date.now() - pauseStartedAt));
+        setPauseStartedAt(null);
+      }
+      return next;
+    });
+  }
+
   const liveDurationSeconds = useMemo(() => {
     if (!active || !session.started_at) return null;
-    return Math.floor((now - new Date(session.started_at).getTime()) / 1000);
-  }, [active, session.started_at, now]);
+    const elapsedMs = now - new Date(session.started_at).getTime();
+    const totalPausedMs = pausedMs + (paused && pauseStartedAt ? now - pauseStartedAt : 0);
+    return Math.floor((elapsedMs - totalPausedMs) / 1000);
+  }, [active, session.started_at, now, paused, pausedMs, pauseStartedAt]);
 
   const saveStep = useCallback(async (step, payload, silent = false) => {
     if (!silent) setSavingStep(step);
@@ -262,6 +284,15 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
     const res = await apiFetch(`/api/counselling/sessions/${session.id}`);
     const data = await res.json().catch(() => ({}));
     if (res.ok) setMedia(data.media || []);
+  }
+
+  async function deleteMedia(mediaId) {
+    try {
+      const res = await apiFetch(`/api/counselling/sessions/${session.id}/media/${mediaId}`, { method: "DELETE" });
+      if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || "Failed to delete."); }
+      toast.success("Deleted.");
+      refreshMedia();
+    } catch (err) { toast.error(err.message); }
   }
 
   async function complete() {
@@ -287,7 +318,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
       <SessionCapture sessionId={session.id} attendeeLeadIds={attendees.map((a) => a.id)} active={active && !paused} paused={paused} onCaptured={refreshMedia} />
       {active && (
         <div className="flex justify-end -mt-3">
-          <button type="button" onClick={() => setPaused((p) => !p)}
+          <button type="button" onClick={togglePause}
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer">
             {paused ? <><Play className="h-3.5 w-3.5" /> Resume Capture</> : <><Pause className="h-3.5 w-3.5" /> Pause Capture</>}
           </button>
@@ -317,9 +348,14 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
                   {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400" /> : <VideoIcon className="h-4 w-4 text-indigo-400" />}
                   {m.leadName} · {new Date(m.capturedAt).toLocaleTimeString()}
                 </span>
-                <a href={`/api/public/media/${m.shareToken}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
-                  <LinkIcon className="h-3 w-3" /> Open link
-                </a>
+                <span className="flex items-center gap-3 shrink-0">
+                  <a href={`/api/public/media/${m.shareToken}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
+                    <LinkIcon className="h-3 w-3" /> Open link
+                  </a>
+                  <button type="button" onClick={() => deleteMedia(m.id)} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </span>
               </div>
             ))}
           </div>

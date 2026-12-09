@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import { Video, AlertTriangle, Circle } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 
-const PHOTO_WINDOW_MS = 10 * 60 * 1000;
-const PHOTOS_PER_WINDOW = 5;
-const CLIP_DURATION_MS = 30000;
-const CLIP_COUNT = 3;
+const PHOTO_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const MIN_PHOTOS_PER_HOUR = 5;
+const MAX_PHOTOS_PER_HOUR = 6;
+const CLIP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const MIN_CLIPS_PER_HOUR = 2;
+const MAX_CLIPS_PER_HOUR = 3;
+const CLIP_DURATION_MS = 10000; // 10s
 
-function randomBetween(min, max) {
-  return min + Math.random() * (max - min);
+function randomCount(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
 }
 
 /**
@@ -70,12 +73,13 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
       canvas.toBlob((blob) => { if (blob) uploadBlob(blob, "capture.jpg"); }, "image/jpeg", 0.85);
     }
 
-    // 5 photos at random moments within each rolling 10-minute window,
+    // 5-6 photos at random moments within each rolling 1-hour window,
     // rather than one steady drumbeat — harder to anticipate/pose for,
     // and spreads naturally across a session of any length since each
     // window schedules the next one once it starts.
     function scheduleWindow() {
-      const offsets = Array.from({ length: PHOTOS_PER_WINDOW }, () => Math.random() * PHOTO_WINDOW_MS);
+      const count = randomCount(MIN_PHOTOS_PER_HOUR, MAX_PHOTOS_PER_HOUR);
+      const offsets = Array.from({ length: count }, () => Math.random() * PHOTO_WINDOW_MS);
       for (const offset of offsets) {
         const t = setTimeout(capturePhoto, offset);
         timersRef.current.push(t);
@@ -84,8 +88,8 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
       timersRef.current.push(t);
     }
 
-    function recordClip(clipsLeft) {
-      if (clipsLeft <= 0 || cancelled || !streamRef.current || !videoRef.current) return;
+    function recordOneClip() {
+      if (cancelled || !streamRef.current || !videoRef.current) return;
       setStatus("clip");
       const video = videoRef.current;
       const canvas = document.createElement("canvas");
@@ -117,13 +121,28 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
         if (!cancelled) {
           uploadBlob(new Blob(chunks, { type: "video/webm" }), "clip.webm");
           setStatus("live");
-          const gap = randomBetween(20000, 45000);
-          const t = setTimeout(() => recordClip(clipsLeft - 1), gap);
-          timersRef.current.push(t);
         }
       };
       recorder.start();
       const t = setTimeout(() => { if (recorder.state !== "inactive") recorder.stop(); }, CLIP_DURATION_MS);
+      timersRef.current.push(t);
+    }
+
+    // 2-3 ten-second clips at random, spaced-out moments within each
+    // rolling 1-hour window — same "can't be anticipated" rationale as
+    // the photo window, scheduled independently of it.
+    function scheduleClipWindow() {
+      const count = randomCount(MIN_CLIPS_PER_HOUR, MAX_CLIPS_PER_HOUR);
+      const minGap = CLIP_DURATION_MS + 5000;
+      const offsets = Array.from({ length: count }, () => Math.random() * (CLIP_WINDOW_MS - CLIP_DURATION_MS)).sort((a, b) => a - b);
+      let lastOffset = -Infinity;
+      for (let offset of offsets) {
+        if (offset < lastOffset + minGap) offset = lastOffset + minGap;
+        lastOffset = offset;
+        const t = setTimeout(recordOneClip, offset);
+        timersRef.current.push(t);
+      }
+      const t = setTimeout(scheduleClipWindow, CLIP_WINDOW_MS);
       timersRef.current.push(t);
     }
 
@@ -140,8 +159,7 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
         if (videoRef.current) videoRef.current.srcObject = stream;
         setStatus("live");
         scheduleWindow();
-        const firstClip = setTimeout(() => recordClip(CLIP_COUNT), randomBetween(15000, 30000));
-        timersRef.current.push(firstClip);
+        scheduleClipWindow();
       } catch (err) {
         setError("Camera access is required to run a counselling session. Please allow camera access and reload.");
       }

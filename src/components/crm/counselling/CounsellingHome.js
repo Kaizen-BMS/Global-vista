@@ -1,17 +1,80 @@
 "use client";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Users, Search, Plus, Loader2 } from "lucide-react";
+import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
 import IntroductoryWorkshopTab from "@/components/crm/counselling/IntroductoryWorkshopTab";
 import { openPathAcrossCompanies } from "@/lib/helpers/peekLead";
 
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
+const SESSION_TYPE_LABEL = { micro_group: "Micro-Group", individual: "Individual", introductory: "Introductory Workshop" };
 
-export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stages = [], stats = null }) {
+function SessionMediaBrowser({ schools }) {
+  const [selectedSchools, setSelectedSchools] = useState([]);
+  const [items, setItems] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = selectedSchools.length ? `?companyIds=${selectedSchools.join(",")}` : "";
+      const res = await apiFetch(`/api/counselling/media${qs}`);
+      const data = await res.json().catch(() => ({}));
+      setItems(res.ok ? data.items || [] : []);
+    } finally { setLoading(false); }
+  }, [selectedSchools]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function toggleSchool(id) {
+    setSelectedSchools((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  }
+
+  return (
+    <div className="space-y-3">
+      {schools.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => setSelectedSchools([])}
+            className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${selectedSchools.length === 0 ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+            All Schools
+          </button>
+          {schools.map((s) => (
+            <button key={s.id} type="button" onClick={() => toggleSchool(s.id)}
+              className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${selectedSchools.includes(s.id) ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="bg-card border border-border rounded-xl divide-y divide-border">
+        {loading || items === null ? (
+          <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 text-muted-foreground animate-spin" /></div>
+        ) : items.length === 0 ? (
+          <p className="text-muted-foreground text-sm text-center py-10">No session photos or videos yet.</p>
+        ) : items.map((m) => (
+          <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+            <span className="flex items-center gap-2.5 min-w-0 text-foreground">
+              {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400 shrink-0" /> : <VideoIcon className="h-4 w-4 text-indigo-400 shrink-0" />}
+              <span className="truncate">{m.schoolName} · {SESSION_TYPE_LABEL[m.sessionType] || m.sessionType} · {m.subjectLabel}</span>
+            </span>
+            <span className="flex items-center gap-3 shrink-0">
+              <span className="text-muted-foreground text-xs">{new Date(m.capturedAt).toLocaleString()}</span>
+              <a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
+                <LinkIcon className="h-3 w-3" /> Open
+              </a>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stages = [], stats = null, schools = [] }) {
   const router = useRouter();
+  const [ownerTab, setOwnerTab] = useState("groups");
   const [tab, setTab] = useState("groups");
   const [groups, setGroups] = useState(initialGroups);
   const [showCreate, setShowCreate] = useState(false);
@@ -64,22 +127,36 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
             </div>
           </div>
         )}
-        <div className="bg-card border border-border rounded-xl divide-y divide-border">
-          {groups.length === 0 ? (
-            <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups created at any school yet.</p>
-          ) : groups.map((g) => (
-            <button key={g.id} type="button" disabled={opening === g.id} onClick={() => openGroup(g)}
-              className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition cursor-pointer disabled:opacity-60">
-              <div className="flex items-center gap-3 min-w-0">
-                {opening === g.id ? <Loader2 className="h-4 w-4 text-indigo-400 shrink-0 animate-spin" /> : <Users className="h-4 w-4 text-indigo-400 shrink-0" />}
-                <div className="min-w-0">
-                  <p className="text-foreground text-sm font-medium truncate">{g.display_name}</p>
-                  <p className="text-muted-foreground text-xs">{g.schoolName} · {THEME_LABEL[g.theme]} · {g.memberCount} student(s) · {g.completedSessions} session(s) completed</p>
-                </div>
-              </div>
+
+        <div className="flex items-center gap-1 border-b border-border">
+          {[{ k: "groups", label: "Micro Groups" }, { k: "media", label: "Session Media" }].map((t) => (
+            <button key={t.k} type="button" onClick={() => setOwnerTab(t.k)}
+              className={`px-4 py-2.5 text-sm font-medium cursor-pointer border-b-2 transition ${ownerTab === t.k ? "border-indigo-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+              {t.label}
             </button>
           ))}
         </div>
+
+        {ownerTab === "media" ? (
+          <SessionMediaBrowser schools={schools} />
+        ) : (
+          <div className="bg-card border border-border rounded-xl divide-y divide-border">
+            {groups.length === 0 ? (
+              <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups created at any school yet.</p>
+            ) : groups.map((g) => (
+              <button key={g.id} type="button" disabled={opening === g.id} onClick={() => openGroup(g)}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition cursor-pointer disabled:opacity-60">
+                <div className="flex items-center gap-3 min-w-0">
+                  {opening === g.id ? <Loader2 className="h-4 w-4 text-indigo-400 shrink-0 animate-spin" /> : <Users className="h-4 w-4 text-indigo-400 shrink-0" />}
+                  <div className="min-w-0">
+                    <p className="text-foreground text-sm font-medium truncate">{g.display_name}</p>
+                    <p className="text-muted-foreground text-xs">{g.schoolName} · {THEME_LABEL[g.theme]} · {g.memberCount} student(s) · {g.completedSessions} session(s) completed</p>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

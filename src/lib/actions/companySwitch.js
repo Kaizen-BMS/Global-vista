@@ -13,6 +13,7 @@ import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLO
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
 import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL } from "@/lib/modules/crm/actions/udaanStatistics";
 import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
+import { getFileUrl } from "@/lib/services/StorageService";
 
 // The permanent super-admin account can always switch (unchanged default);
 // any other role can be granted the same ability via the "Switch to Child
@@ -1056,6 +1057,59 @@ export async function getAggregatedCounsellingStats(session) {
     [ids]
   );
   return { totalStudents, totalGroups };
+}
+
+/**
+ * Every camera-verified photo/clip captured across every school's
+ * counselling sessions AND Introductory Workshops, in one combined list —
+ * this is the "folder" GVE couldn't find anywhere before. `companyIds`
+ * narrows to a multi-select subset of schools when given, otherwise every
+ * school GVE owns. counselling_session_media fans out one row per
+ * attendee (so a Micro-Group capture shares one file_url across many
+ * rows) — grouped by file_url here so the same physical photo/clip shows
+ * once, not once per student in the room.
+ */
+export async function getAggregatedSessionMedia(session, { companyIds = null } = {}) {
+  const allowedIds = await aggregatedCompanyIds(session);
+  const ids = companyIds?.length ? companyIds.filter((id) => allowedIds.includes(id)) : allowedIds;
+  if (!ids.length) return [];
+
+  const [counsellingRows] = await pool.query(
+    `SELECT MIN(m.id) AS id, m.company_id AS companyId, co.name AS schoolName, m.session_id AS sessionId,
+            s.session_type AS sessionType, COALESCE(g.display_name, l.name) AS subjectLabel,
+            m.media_type AS mediaType, m.file_url AS fileUrl, m.captured_at AS capturedAt
+     FROM counselling_session_media m
+     JOIN counselling_sessions s ON s.id = m.session_id
+     LEFT JOIN counselling_groups g ON g.id = s.group_id
+     LEFT JOIN leads l ON l.id = s.lead_id
+     JOIN companies co ON co.id = m.company_id
+     WHERE m.company_id IN (?)
+     GROUP BY m.file_url, m.company_id, m.session_id, s.session_type, g.display_name, l.name, m.media_type, m.captured_at
+     ORDER BY m.captured_at DESC LIMIT 200`,
+    [ids]
+  );
+
+  const [workshopRows] = await pool.query(
+    `SELECT wm.id, wm.company_id AS companyId, co.name AS schoolName, wm.workshop_session_id AS sessionId,
+            'introductory' AS sessionType, ws.title AS subjectLabel,
+            wm.media_type AS mediaType, wm.file_url AS fileUrl, wm.captured_at AS capturedAt
+     FROM workshop_session_media wm
+     JOIN workshop_sessions ws ON ws.id = wm.workshop_session_id
+     JOIN companies co ON co.id = wm.company_id
+     WHERE wm.company_id IN (?)
+     ORDER BY wm.captured_at DESC LIMIT 200`,
+    [ids]
+  );
+
+  const combined = [...counsellingRows, ...workshopRows].sort((a, b) => new Date(b.capturedAt) - new Date(a.capturedAt)).slice(0, 300);
+  const items = [];
+  for (const r of combined) {
+    items.push({
+      id: `${r.sessionType}:${r.id}`, schoolName: r.schoolName, sessionType: r.sessionType, subjectLabel: r.subjectLabel,
+      mediaType: r.mediaType, capturedAt: r.capturedAt, url: await getFileUrl(r.fileUrl, 600, "inline"),
+    });
+  }
+  return items;
 }
 
 export async function getAggregatedProjectUdaanStats(session, filters = {}) {

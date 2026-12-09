@@ -126,7 +126,10 @@ export async function deleteCounsellingGroup(session, groupId, actorId) {
 /** Candidate roster for a new group: active students in this company whose
  * `stream` custom field matches the chosen theme — the spec is explicit
  * that a Micro Group is theme-pure ("Medical Micro Group" only has Medical
- * stream students), not a mixed pick from the whole school. */
+ * stream students), not a mixed pick from the whole school. Also requires
+ * having actually attended an Introductory Workshop first — a student who
+ * hasn't been through that step yet shouldn't be pickable for a Micro
+ * Group session at all. */
 export async function listCandidateStudentsForTheme(session, theme) {
   const streamValue = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" }[theme];
   if (!streamValue) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
@@ -138,6 +141,7 @@ export async function listCandidateStudentsForTheme(session, theme) {
      JOIN lead_custom_field_values lcfv ON lcfv.lead_id = l.id
      JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id AND lcf.field_key = 'stream' AND lcf.company_id = ?
      WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ?
+       AND EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id AND wa.student_attended = 1)
      ORDER BY l.name ASC`,
     [session.company_id, session.company_id, session.company_id, streamValue]
   );
