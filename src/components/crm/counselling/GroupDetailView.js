@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Play, Loader2, CheckCircle2, Clock, UserPlus, UserMinus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
 import AddGroupMembersModal from "@/components/crm/counselling/AddGroupMembersModal";
 
 const MAX_GROUP_SIZE = 20;
@@ -63,9 +64,10 @@ export default function GroupDetailView({ group, members: initialMembers, initia
   async function startSession() {
     setStarting(true);
     try {
+      const location = await getBrowserLocation();
       const res = await apiFetch("/api/counselling/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionType: "micro_group", groupId: group.id }),
+        body: JSON.stringify({ sessionType: "micro_group", groupId: group.id, locationLat: location?.lat, locationLng: location?.lng }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to start session.");

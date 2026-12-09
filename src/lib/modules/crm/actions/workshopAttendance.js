@@ -32,15 +32,15 @@ export async function listWorkshopSessions(session, { page = 1, pageSize = 20 } 
   return { sessions: rows, total, page: p, pageSize: size };
 }
 
-export async function createWorkshopSession(session, { title, stageName, scheduledAt, notes }, actorId) {
+export async function createWorkshopSession(session, { title, stageName, scheduledAt, notes, locationLat, locationLng }, actorId) {
   const trimmedTitle = String(title || "").trim();
   if (!trimmedTitle) { const e = new Error("Title is required."); e.status = 400; throw e; }
   if (!scheduledAt) { const e = new Error("Scheduled date/time is required."); e.status = 400; throw e; }
 
   const [result] = await pool.query(
-    `INSERT INTO workshop_sessions (company_id, title, stage_name, scheduled_at, notes, created_by, updated_by)
-     VALUES (?,?,?,?,?,?,?)`,
-    [session.company_id, trimmedTitle, stageName || null, new Date(scheduledAt), notes || null, actorId, actorId]
+    `INSERT INTO workshop_sessions (company_id, title, stage_name, scheduled_at, location_lat, location_lng, notes, created_by, updated_by)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    [session.company_id, trimmedTitle, stageName || null, new Date(scheduledAt), locationLat ?? null, locationLng ?? null, notes || null, actorId, actorId]
   );
   await logActivity({ userId: actorId, module: "leads", action: "workshop_session_create", entityType: "workshop_session", entityId: result.insertId, companyId: session.company_id, description: `Created workshop session "${trimmedTitle}"` });
   return result.insertId;
@@ -127,14 +127,14 @@ export async function saveWorkshopAttendance(session, workshopSessionId, rows, a
  * so there's no per-student shareable link here, just a record the
  * counsellor (and GVE) can browse on the workshop's own page.
  */
-export async function captureWorkshopMedia(session, { workshopSessionId, buffer, mimeType, fileName }, actorId) {
-  const mediaType = MEDIA_MIME_TYPE[mimeType];
+export async function captureWorkshopMedia(session, { workshopSessionId, buffer, mimeType, fileName, mediaKind }, actorId) {
+  const mediaType = mediaKind === "screen" ? "screen" : MEDIA_MIME_TYPE[mimeType];
   if (!mediaType) { const e = new Error("Only JPEG photos and WebM clips are accepted."); e.status = 400; throw e; }
   await assertWorkshopSessionOwned(session, workshopSessionId);
 
   const capturedAt = new Date();
   let finalBuffer = buffer;
-  if (mediaType === "photo") {
+  if (mediaType === "photo" || mediaType === "screen") {
     try { finalBuffer = await stampPhotoTimestamp(buffer, capturedAt); }
     catch (err) { console.error("Photo timestamp stamping failed, storing unstamped:", err.message); }
   }
@@ -143,7 +143,7 @@ export async function captureWorkshopMedia(session, { workshopSessionId, buffer,
     companyId: session.company_id,
     category: "counselling-media",
     buffer: finalBuffer,
-    fileName: fileName || `capture.${mediaType === "photo" ? "jpg" : "webm"}`,
+    fileName: fileName || `capture.${mediaType === "video" ? "webm" : "jpg"}`,
     mimeType,
     maxSizeBytes: MEDIA_MAX_SIZE_BYTES,
   });

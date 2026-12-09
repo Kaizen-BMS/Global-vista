@@ -14,9 +14,10 @@ export const POST = withCsrf(withErrorHandling(async (request, ctx) => {
 
   const formData = await request.formData();
   const file = formData.get("file");
+  const mediaKind = formData.get("mediaKind") || undefined;
   if (!file || typeof file === "string") return badRequest("No file provided.");
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const row = await captureWorkshopMedia(session, { workshopSessionId: id, buffer, mimeType: file.type, fileName: file.name }, session.id);
+  const row = await captureWorkshopMedia(session, { workshopSessionId: id, buffer, mimeType: file.type, fileName: file.name, mediaKind }, session.id);
   return created({ row });
 }));

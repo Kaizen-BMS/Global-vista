@@ -93,7 +93,11 @@ export default function WorkshopDetailView({ workshopSession, initialRoster, ini
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-between">
+        {workshopSession.location_lat != null && workshopSession.location_lng != null ? (
+          <a href={`https://www.google.com/maps?q=${workshopSession.location_lat},${workshopSession.location_lng}`} target="_blank" rel="noreferrer"
+            className="text-xs text-indigo-400 hover:text-indigo-300">📍 Workshop location</a>
+        ) : <span />}
         <button type="button" onClick={() => setShowDelete(true)} className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer">
           <Trash2 className="h-3.5 w-3.5" /> Delete Workshop
         </button>
@@ -173,7 +177,7 @@ export default function WorkshopDetailView({ workshopSession, initialRoster, ini
             {media.map((m) => (
               <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <span className="flex items-center gap-2 text-foreground">
-                  {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400" /> : <VideoIcon className="h-4 w-4 text-indigo-400" />}
+                  {m.mediaType === "video" ? <VideoIcon className="h-4 w-4 text-indigo-400" /> : <ImageIcon className="h-4 w-4 text-indigo-400" />}
                   {new Date(m.capturedAt).toLocaleString()}
                 </span>
                 <span className="flex items-center gap-3 shrink-0">

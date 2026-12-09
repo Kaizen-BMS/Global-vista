@@ -4,6 +4,16 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Presentation, Plus, Loader2, FolderOpen, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
+
+// Formats a server epoch ms into the string a <input type="datetime-local">
+// expects, using the BROWSER's own timezone offset — the same offset
+// that will be used to parse the string back into a Date when the form
+// submits, so the round-trip lands on the same instant it started from.
+function toDatetimeLocalValue(ms) {
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 16);
+}
 
 function NewWorkshopModal({ stages, onClose, onCreated }) {
   const [title, setTitle] = useState("");
@@ -12,14 +22,29 @@ function NewWorkshopModal({ stages, onClose, onCreated }) {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Pre-fills with the SERVER's current time (never the device's own
+  // clock) the moment the modal opens — "time aur date auto fetch kare
+  // current ki net se" — the counsellor can still edit it for a workshop
+  // scheduled ahead, this is only the default.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await apiFetch("/api/counselling/server-time");
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.serverTime) setScheduledAt(toDatetimeLocalValue(data.serverTime));
+      } catch { /* leave blank — the counsellor can still type a date manually */ }
+    })();
+  }, []);
+
   async function submit(e) {
     e.preventDefault();
     if (!title.trim() || !scheduledAt) return;
     setSaving(true);
     try {
+      const location = await getBrowserLocation();
       const res = await apiFetch("/api/workshops/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), stageName: stageName || null, scheduledAt, notes: notes.trim() || null }),
+        body: JSON.stringify({ title: title.trim(), stageName: stageName || null, scheduledAt, notes: notes.trim() || null, locationLat: location?.lat, locationLng: location?.lng }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to create workshop.");

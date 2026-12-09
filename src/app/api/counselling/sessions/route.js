@@ -9,6 +9,6 @@ export const POST = withCsrf(withErrorHandling(async (request) => {
   if (!(await can(session, "workshops.manage"))) return forbidden();
   const body = await request.json();
   if (!body.sessionType) return badRequest("sessionType is required.");
-  const id = await startSession(session, { sessionType: body.sessionType, groupId: body.groupId, leadId: body.leadId }, session.id);
+  const id = await startSession(session, { sessionType: body.sessionType, groupId: body.groupId, leadId: body.leadId, locationLat: body.locationLat, locationLng: body.locationLng }, session.id);
   return created({ id });
 }));

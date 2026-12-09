@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Play, Loader2, CheckCircle2, Clock } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
 
 export default function IndividualLeadView({ lead, initialSessions }) {
   const router = useRouter();
@@ -13,9 +14,10 @@ export default function IndividualLeadView({ lead, initialSessions }) {
   async function startSession() {
     setStarting(true);
     try {
+      const location = await getBrowserLocation();
       const res = await apiFetch("/api/counselling/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionType: "individual", leadId: lead.id }),
+        body: JSON.stringify({ sessionType: "individual", leadId: lead.id, locationLat: location?.lat, locationLng: location?.lng }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to start session.");

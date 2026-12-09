@@ -10,6 +10,9 @@ const CLIP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const MIN_CLIPS_PER_HOUR = 2;
 const MAX_CLIPS_PER_HOUR = 3;
 const CLIP_DURATION_MS = 10000; // 10s
+const SCREEN_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const MIN_SCREEN_PER_HOUR = 4;
+const MAX_SCREEN_PER_HOUR = 5;
 
 function randomCount(min, max) {
   return min + Math.floor(Math.random() * (max - min + 1));
@@ -26,10 +29,13 @@ function randomCount(min, max) {
 export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, active, paused, onCaptured }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const screenStreamRef = useRef(null);
+  const screenVideoRef = useRef(null);
   const timersRef = useRef([]);
   const serverTimeOffsetRef = useRef(0); // serverNow - Date.now(), fetched once per session
   const [error, setError] = useState(null);
   const [status, setStatus] = useState("starting"); // starting | live | clip | stopped
+  const [screenSharing, setScreenSharing] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -52,11 +58,12 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
       ctx.fillText(label, 12, height - barHeight / 2);
     }
 
-    async function uploadBlob(blob, fileName) {
+    async function uploadBlob(blob, fileName, mediaKind) {
       try {
         const formData = new FormData();
         formData.append("file", blob, fileName);
         if (attendeeLeadIds) formData.append("leadIds", JSON.stringify(attendeeLeadIds));
+        if (mediaKind) formData.append("mediaKind", mediaKind);
         const res = await apiFetch(uploadUrl || `/api/counselling/sessions/${sessionId}/media`, { method: "POST", body: formData });
         if (res.ok) onCaptured?.();
       } catch { /* a single failed capture never stops the rest of the session */ }
@@ -146,6 +153,57 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
       timersRef.current.push(t);
     }
 
+    // Snapshots whatever window/screen the counsellor shared — the
+    // presentation running in another window during the session, same
+    // "meeting recording" idea as the spec asked for. Entirely optional:
+    // a counsellor who declines (or whose browser blocks getDisplayMedia)
+    // still gets the full camera-based proof above, just no screen shots.
+    function captureScreen() {
+      if (cancelled || !screenVideoRef.current) return;
+      const video = screenVideoRef.current;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => { if (blob) uploadBlob(blob, "screen.jpg", "screen"); }, "image/jpeg", 0.8);
+    }
+
+    // 4-5 random screen snapshots per rolling 1-hour window — independent
+    // of the camera photo/clip windows above, same "can't be anticipated"
+    // rationale.
+    function scheduleScreenWindow() {
+      const count = randomCount(MIN_SCREEN_PER_HOUR, MAX_SCREEN_PER_HOUR);
+      const offsets = Array.from({ length: count }, () => Math.random() * SCREEN_WINDOW_MS);
+      for (const offset of offsets) {
+        const t = setTimeout(captureScreen, offset);
+        timersRef.current.push(t);
+      }
+      const t = setTimeout(scheduleScreenWindow, SCREEN_WINDOW_MS);
+      timersRef.current.push(t);
+    }
+
+    async function startScreenCapture() {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+        screenStreamRef.current = stream;
+        const video = document.createElement("video");
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play();
+        screenVideoRef.current = video;
+        setScreenSharing(true);
+        stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+          screenStreamRef.current = null;
+          screenVideoRef.current = null;
+          setScreenSharing(false);
+        });
+      } catch {
+        // Declined or unsupported — screen snapshots are simply skipped.
+      }
+    }
+
     (async () => {
       try {
         const timeRes = await apiFetch("/api/counselling/server-time").catch(() => null);
@@ -160,6 +218,8 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
         setStatus("live");
         scheduleWindow();
         scheduleClipWindow();
+        await startScreenCapture();
+        scheduleScreenWindow();
       } catch (err) {
         setError("Camera access is required to run a counselling session. Please allow camera access and reload.");
       }
@@ -171,6 +231,9 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
       timersRef.current = [];
       if (activeRecorder && activeRecorder.state !== "inactive") activeRecorder.stop();
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+      screenVideoRef.current = null;
       setStatus("stopped");
     };
   }, [active, sessionId, attendeeLeadIds, uploadUrl, onCaptured]);
@@ -193,6 +256,9 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, 
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Circle className={`h-2.5 w-2.5 ${status === "clip" ? "text-red-500 fill-red-500" : "text-emerald-500 fill-emerald-500"} animate-pulse`} />
             {status === "clip" ? "Recording a short clip…" : "Capturing session proof automatically"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {screenSharing ? "Screen sharing is on — the presentation window is being snapshotted automatically too." : "Screen sharing not shared — only camera proof is being captured."}
           </p>
         </>
       )}

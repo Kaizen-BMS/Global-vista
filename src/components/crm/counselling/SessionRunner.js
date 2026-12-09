@@ -243,7 +243,7 @@ function SessionSummaryPanel({ attendees, attendance, resourcesUsed, media }) {
   const lines = [
     ...attendees.map((a) => ({ key: `att-${a.id}`, text: `${a.name} — ${attendance[a.id] ? "Present" : "Absent"}` })),
     ...(resourcesUsed || []).map((r) => ({ key: `res-${r.id}`, text: `Opened "${r.file_name}" — ${new Date(r.opened_at).toLocaleTimeString()}` })),
-    ...(media || []).map((m) => ({ key: `media-${m.id}`, text: `${m.mediaType === "photo" ? "Photo" : "Video clip"} captured${m.leadName ? ` · ${m.leadName}` : ""} — ${new Date(m.capturedAt).toLocaleTimeString()}` })),
+    ...(media || []).map((m) => ({ key: `media-${m.id}`, text: `${m.mediaType === "video" ? "Video clip" : m.mediaType === "screen" ? "Screen capture" : "Photo"} captured${m.leadName ? ` · ${m.leadName}` : ""} — ${new Date(m.capturedAt).toLocaleTimeString()}` })),
   ];
   if (lines.length === 0) return null;
   return (
@@ -353,6 +353,10 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
           <Clock className="h-4 w-4" />
           {active ? `Running — ${formatDuration(liveDurationSeconds)}` : `Duration — ${formatDuration(session.durationSeconds)}`}
         </span>
+        {session.location_lat != null && session.location_lng != null && (
+          <a href={`https://www.google.com/maps?q=${session.location_lat},${session.location_lng}`} target="_blank" rel="noreferrer"
+            className="text-xs text-indigo-400 hover:text-indigo-300">📍 Session location</a>
+        )}
       </div>
 
       <SessionCapture sessionId={session.id} attendeeLeadIds={attendees.map((a) => a.id)} active={active && !paused} paused={paused} onCaptured={refreshMedia} />
@@ -382,7 +386,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
             {media.map((m) => (
               <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <span className="flex items-center gap-2 text-foreground">
-                  {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400" /> : <VideoIcon className="h-4 w-4 text-indigo-400" />}
+                  {m.mediaType === "video" ? <VideoIcon className="h-4 w-4 text-indigo-400" /> : <ImageIcon className="h-4 w-4 text-indigo-400" />}
                   {m.leadName} · {new Date(m.capturedAt).toLocaleTimeString()}
                 </span>
                 <span className="flex items-center gap-3 shrink-0">

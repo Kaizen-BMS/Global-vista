@@ -7,7 +7,7 @@ import { uploadFile, getFileUrl, getFileBuffer, deleteFile } from "@/lib/service
 
 const MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
 const MIME_TYPE = { "image/jpeg": "photo", "video/webm": "video" };
-const MIME_FOR_MEDIA_TYPE = { photo: "image/jpeg", video: "video/webm" };
+const MIME_FOR_MEDIA_TYPE = { photo: "image/jpeg", video: "video/webm", screen: "image/jpeg" };
 
 async function generateShareToken() {
   while (true) {
@@ -50,8 +50,11 @@ export async function stampPhotoTimestamp(buffer, date) {
  * own DEFAULT CURRENT_TIMESTAMP (the server's clock at the moment this
  * INSERT actually runs) is the only timestamp that is ever recorded.
  */
-export async function captureSessionMedia(session, { sessionId, leadIds, buffer, mimeType, fileName }, actorId) {
-  const mediaType = MIME_TYPE[mimeType];
+export async function captureSessionMedia(session, { sessionId, leadIds, buffer, mimeType, fileName, mediaKind }, actorId) {
+  // mediaKind "screen" overrides the usual mime-based photo/video split —
+  // a screen capture is still an image/jpeg blob under the hood, just a
+  // snapshot of the presentation window instead of the camera.
+  const mediaType = mediaKind === "screen" ? "screen" : MIME_TYPE[mimeType];
   if (!mediaType) { const e = new Error("Only JPEG photos and WebM clips are accepted."); e.status = 400; throw e; }
   const ids = [...new Set((leadIds || []).map(Number).filter(Boolean))];
   if (ids.length === 0) { const e = new Error("No student attributed to this capture."); e.status = 400; throw e; }
@@ -67,7 +70,7 @@ export async function captureSessionMedia(session, { sessionId, leadIds, buffer,
   // DB row AND the stamp burned into the photo, so the two can never drift.
   const capturedAt = new Date();
   let finalBuffer = buffer;
-  if (mediaType === "photo") {
+  if (mediaType === "photo" || mediaType === "screen") {
     try { finalBuffer = await stampPhotoTimestamp(buffer, capturedAt); }
     catch (err) { console.error("Photo timestamp stamping failed, storing unstamped:", err.message); }
   }
@@ -76,7 +79,7 @@ export async function captureSessionMedia(session, { sessionId, leadIds, buffer,
     companyId: session.company_id,
     category: "counselling-media",
     buffer: finalBuffer,
-    fileName: fileName || `capture.${mediaType === "photo" ? "jpg" : "webm"}`,
+    fileName: fileName || `capture.${mediaType === "video" ? "webm" : "jpg"}`,
     mimeType,
     maxSizeBytes: MAX_SIZE_BYTES,
   });

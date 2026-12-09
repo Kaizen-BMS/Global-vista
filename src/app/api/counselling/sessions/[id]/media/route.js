@@ -15,6 +15,7 @@ export const POST = withCsrf(withErrorHandling(async (request, ctx) => {
   const formData = await request.formData();
   const file = formData.get("file");
   const leadIdsRaw = formData.get("leadIds");
+  const mediaKind = formData.get("mediaKind") || undefined;
   if (!file || typeof file === "string") return badRequest("No file provided.");
   if (!leadIdsRaw) return badRequest("leadIds is required.");
 
@@ -22,6 +23,6 @@ export const POST = withCsrf(withErrorHandling(async (request, ctx) => {
   try { leadIds = JSON.parse(leadIdsRaw); } catch { return badRequest("leadIds must be a JSON array."); }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const rows = await captureSessionMedia(session, { sessionId: id, leadIds, buffer, mimeType: file.type, fileName: file.name }, session.id);
+  const rows = await captureSessionMedia(session, { sessionId: id, leadIds, buffer, mimeType: file.type, fileName: file.name, mediaKind }, session.id);
   return created({ rows });
 }));

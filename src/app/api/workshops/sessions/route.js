@@ -19,6 +19,6 @@ export const POST = withCsrf(withErrorHandling(async (request) => {
   const body = await request.json();
   if (!body.title) return badRequest("title is required.");
   if (!body.scheduledAt) return badRequest("scheduledAt is required.");
-  const id = await createWorkshopSession(session, { title: body.title, stageName: body.stageName || null, scheduledAt: body.scheduledAt, notes: body.notes }, session.id);
+  const id = await createWorkshopSession(session, { title: body.title, stageName: body.stageName || null, scheduledAt: body.scheduledAt, notes: body.notes, locationLat: body.locationLat, locationLng: body.locationLng }, session.id);
   return created({ id });
 }));

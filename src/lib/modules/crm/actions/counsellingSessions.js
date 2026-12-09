@@ -61,7 +61,7 @@ async function seedAttendance(sessionId, leadIds) {
   }
 }
 
-export async function startSession(session, { sessionType, groupId, leadId }, actorId) {
+export async function startSession(session, { sessionType, groupId, leadId, locationLat, locationLng }, actorId) {
   if (!SESSION_TYPES.has(sessionType)) { const e = new Error("Invalid session type."); e.status = 400; throw e; }
 
   let attendeeIds = [];
@@ -84,9 +84,9 @@ export async function startSession(session, { sessionType, groupId, leadId }, ac
   }
 
   const [result] = await pool.query(
-    `INSERT INTO counselling_sessions (company_id, session_type, group_id, lead_id, counsellor_id, created_by)
-     VALUES (?,?,?,?,?,?)`,
-    [session.company_id, sessionType, sessionType === "micro_group" ? groupId : null, sessionType === "individual" ? leadId : null, actorId, actorId]
+    `INSERT INTO counselling_sessions (company_id, session_type, group_id, lead_id, counsellor_id, location_lat, location_lng, created_by)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    [session.company_id, sessionType, sessionType === "micro_group" ? groupId : null, sessionType === "individual" ? leadId : null, actorId, locationLat ?? null, locationLng ?? null, actorId]
   );
   await seedAttendance(result.insertId, attendeeIds);
   await logActivity({ userId: actorId, module: "counselling", action: "session_start", entityType: "counselling_session", entityId: result.insertId, companyId: session.company_id, description: `Started a ${sessionType === "micro_group" ? "Micro-Group" : "Individual"} counselling session` });
