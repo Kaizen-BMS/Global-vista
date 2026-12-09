@@ -5,6 +5,7 @@ import { NOT_DELETED, paginate } from "@/lib/helpers/db";
 import { uploadFile, getFileUrl, deleteFile } from "@/lib/services/StorageService";
 import { stampPhotoTimestamp } from "@/lib/modules/crm/actions/sessionMedia";
 import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
+import { listResourcesUsed } from "@/lib/modules/crm/actions/resources";
 
 const MEDIA_MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
 const MEDIA_MIME_TYPE = { "image/jpeg": "photo", "video/webm": "video" };
@@ -71,7 +72,8 @@ export async function getWorkshopSessionDetail(session, workshopSessionId) {
     workshopSession.stage_name ? [workshopSessionId, session.company_id, workshopSession.stage_name] : [workshopSessionId, session.company_id]
   );
   const media = await listWorkshopMedia(session, workshopSessionId);
-  return { session: workshopSession, roster, media };
+  const resourcesUsed = await listResourcesUsed(session, "workshop", workshopSessionId);
+  return { session: workshopSession, roster, media, resourcesUsed };
 }
 
 export async function saveWorkshopAttendance(session, workshopSessionId, rows, actorId) {

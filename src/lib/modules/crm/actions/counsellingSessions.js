@@ -4,6 +4,7 @@ import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { listSessionMedia } from "@/lib/modules/crm/actions/sessionMedia";
+import { listResourcesUsed } from "@/lib/modules/crm/actions/resources";
 import { getLeadCustomFieldValues, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
 import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
 import { generateCareerComparison } from "@/lib/ai/careerResearch";
@@ -241,7 +242,8 @@ export async function getSessionDetail(session, sessionId) {
   const [attendanceRows] = await pool.query(`SELECT lead_id AS leadId, attended FROM counselling_session_attendance WHERE session_id = ?`, [sessionId]);
 
   const media = await listSessionMedia(session, sessionId);
-  return { session: row, members, media, attendance: attendanceRows };
+  const resourcesUsed = await listResourcesUsed(session, "counselling", sessionId);
+  return { session: row, members, media, attendance: attendanceRows, resourcesUsed };
 }
 
 async function generateAiShareToken() {

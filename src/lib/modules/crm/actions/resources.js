@@ -115,6 +115,57 @@ export async function listResourceCandidates(session, { workshopType, accessType
   return rows;
 }
 
+/** Combined candidate list (both view_only AND printable) for the new
+ * single "pick as many as you need" resource-selection step — unlike
+ * listResourceCandidates above, which still backs the legacy single-file
+ * Step 1 / Step 2 dropdowns. */
+export async function listResourceCandidatesAll(session, workshopType) {
+  const ownerId = await resolveOwningCompanyId(session);
+  const [rows] = await pool.query(
+    `SELECT rf.id, rf.file_name, rf.access_type FROM resource_files rf
+     JOIN resource_folders f ON f.id = rf.folder_id
+     WHERE rf.company_id = ? AND rf.is_deleted = 0
+       AND f.is_deleted = 0 AND (f.workshop_type = ? OR f.workshop_type IS NULL)
+     ORDER BY rf.file_name ASC`,
+    [ownerId, workshopType]
+  );
+  return rows;
+}
+
+const SESSION_KIND_TABLE = { counselling: "counselling_sessions", workshop: "workshop_sessions" };
+
+/** Records which Resources files were actually opened during a live
+ * session — session_kind distinguishes a counselling_sessions row from a
+ * workshop_sessions row since both now share this same step but are two
+ * separate tables with no common FK target. */
+export async function recordResourcesOpened(session, { sessionKind, sessionId, resourceFileIds }, actorId) {
+  const table = SESSION_KIND_TABLE[sessionKind];
+  if (!table) { const e = new Error("Invalid session kind."); e.status = 400; throw e; }
+  const [[owns]] = await pool.query(`SELECT id FROM ${table} WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
+  if (!owns) { const e = new Error("Session not found."); e.status = 404; throw e; }
+
+  const ids = [...new Set((resourceFileIds || []).map(Number))].filter((n) => Number.isInteger(n) && n > 0);
+  if (ids.length === 0) return;
+  const values = ids.map((fid) => [session.company_id, sessionKind, sessionId, fid, actorId]);
+  await pool.query(
+    `INSERT INTO session_resource_usage (company_id, session_kind, session_id, resource_file_id, opened_by) VALUES ?
+     ON DUPLICATE KEY UPDATE opened_at = opened_at`,
+    [values]
+  );
+}
+
+export async function listResourcesUsed(session, sessionKind, sessionId) {
+  const [rows] = await pool.query(
+    `SELECT sru.resource_file_id AS id, sru.opened_at, rf.file_name, rf.access_type
+     FROM session_resource_usage sru
+     JOIN resource_files rf ON rf.id = sru.resource_file_id
+     WHERE sru.session_kind = ? AND sru.session_id = ? AND sru.company_id = ?
+     ORDER BY sru.opened_at ASC`,
+    [sessionKind, sessionId, session.company_id]
+  );
+  return rows;
+}
+
 export async function uploadResourceFile(session, { folderId, stepTag = null, accessType = "view_only", file }, actorId) {
   assertCanManageResources(session);
   if (!["printable", "view_only"].includes(accessType)) { const e = new Error("Invalid access type."); e.status = 400; throw e; }

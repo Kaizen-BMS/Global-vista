@@ -1,9 +1,10 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock, Trash2 } from "lucide-react";
+import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock, Trash2, FileCheck2 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
+import ResourceSelectionPanel from "@/components/crm/counselling/ResourceSelectionPanel";
 import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
 
 function StepPanel({ stepNumber, title, workshopType, accessType, resourceFileId, resourceName, notes, onSave, saving, disabled, hasResource = true }) {
@@ -107,25 +108,59 @@ function formatDuration(totalSeconds) {
   return h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
 }
 
-function AttendancePanel({ sessionId, attendees, initialAttendance, sessionType }) {
-  // Micro-Group members must have all three career choices on file before
-  // they can move to the next pipeline stage — the Individual Counselling
-  // AI Career Comparison step depends on exactly those three, so this is
-  // where the counsellor is made to collect them. Enforced server-side
-  // too (advanceGroupMemberStage); this disabled state is just the hint.
-  const requireCareerChoices = sessionType === "micro_group";
+function AttendancePanel({ sessionId, attendees, initialAttendance, onAttendanceChange }) {
   const [attendance, setAttendance] = useState(() => {
     const map = {};
     for (const a of attendees) map[a.id] = true;
     for (const row of initialAttendance || []) map[row.leadId] = !!row.attended;
     return map;
   });
+  const [busyLeadId, setBusyLeadId] = useState(null);
+
+  async function toggleAttendance(leadId) {
+    const next = !attendance[leadId];
+    setBusyLeadId(leadId);
+    try {
+      const res = await apiFetch(`/api/counselling/sessions/${sessionId}/attendance`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId, attended: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save attendance.");
+      setAttendance((m) => {
+        const updated = { ...m, [leadId]: next };
+        onAttendanceChange?.(updated);
+        return updated;
+      });
+    } catch (err) { toast.error(err.message); } finally { setBusyLeadId(null); }
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-xl divide-y divide-border">
+      {attendees.map((a) => (
+        <div key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+          <span className="text-foreground">{a.name}</span>
+          <button type="button" onClick={() => toggleAttendance(a.id)} disabled={busyLeadId === a.id}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+            {busyLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : attendance[a.id] ? <UserCheck className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
+            {attendance[a.id] ? "Present" : "Absent"}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Career choices + "Move to Next Stage" come LAST in the flow now, after
+ * attendance, resources and capture — the counsellor only locks in the
+ * student's direction once the whole session has actually happened. */
+function FinalStagePanel({ attendees, sessionType }) {
+  const requireCareerChoices = sessionType === "micro_group";
   const [choices, setChoices] = useState(() => {
     const map = {};
     for (const a of attendees) map[a.id] = { c1: a.careerChoice1 || "", c2: a.careerChoice2 || "", c3: a.careerChoice3 || "" };
     return map;
   });
-  const [busyLeadId, setBusyLeadId] = useState(null);
   const [savingLeadId, setSavingLeadId] = useState(null);
   const [movingLeadId, setMovingLeadId] = useState(null);
 
@@ -146,20 +181,6 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, sessionType 
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Failed to save career choices.");
-  }
-
-  async function toggleAttendance(leadId) {
-    const next = !attendance[leadId];
-    setBusyLeadId(leadId);
-    try {
-      const res = await apiFetch(`/api/counselling/sessions/${sessionId}/attendance`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadId, attended: next }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to save attendance.");
-      setAttendance((m) => ({ ...m, [leadId]: next }));
-    } catch (err) { toast.error(err.message); } finally { setBusyLeadId(null); }
   }
 
   async function saveChoices(leadId) {
@@ -188,18 +209,11 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, sessionType 
         <div key={a.id} className="px-4 py-2.5 space-y-2">
           <div className="flex items-center justify-between gap-3 text-sm">
             <span className="text-foreground">{a.name}</span>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => toggleAttendance(a.id)} disabled={busyLeadId === a.id}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                {busyLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : attendance[a.id] ? <UserCheck className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
-                {attendance[a.id] ? "Present" : "Absent"}
-              </button>
-              <button type="button" onClick={() => moveToNextStage(a.id)} disabled={movingLeadId === a.id || (requireCareerChoices && !choicesFilled(a.id))}
-                title={requireCareerChoices && !choicesFilled(a.id) ? "Fill in all three career choices first" : undefined}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-40">
-                {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
-              </button>
-            </div>
+            <button type="button" onClick={() => moveToNextStage(a.id)} disabled={movingLeadId === a.id || (requireCareerChoices && !choicesFilled(a.id))}
+              title={requireCareerChoices && !choicesFilled(a.id) ? "Fill in all three career choices first" : undefined}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-40">
+              {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
+            </button>
           </div>
           {requireCareerChoices && (
             <div className="flex items-center gap-2">
@@ -221,9 +235,37 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, sessionType 
   );
 }
 
-export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia }) {
+/** One line per fact — attendance, resources opened, media captured —
+ * the "sari info list view me ek line me aajaye" recap shown once the
+ * live steps are done and before the counsellor locks in career choices
+ * and moves the stage. */
+function SessionSummaryPanel({ attendees, attendance, resourcesUsed, media }) {
+  const lines = [
+    ...attendees.map((a) => ({ key: `att-${a.id}`, text: `${a.name} — ${attendance[a.id] ? "Present" : "Absent"}` })),
+    ...(resourcesUsed || []).map((r) => ({ key: `res-${r.id}`, text: `Opened "${r.file_name}" — ${new Date(r.opened_at).toLocaleTimeString()}` })),
+    ...(media || []).map((m) => ({ key: `media-${m.id}`, text: `${m.mediaType === "photo" ? "Photo" : "Video clip"} captured${m.leadName ? ` · ${m.leadName}` : ""} — ${new Date(m.capturedAt).toLocaleTimeString()}` })),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <div>
+      <p className="text-foreground font-medium text-sm mb-2 flex items-center gap-2"><FileCheck2 className="h-4 w-4" /> Session Summary</p>
+      <div className="bg-card border border-border rounded-xl divide-y divide-border">
+        {lines.map((l) => <div key={l.key} className="px-4 py-2 text-xs text-muted-foreground">{l.text}</div>)}
+      </div>
+    </div>
+  );
+}
+
+export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia, initialResourcesUsed }) {
   const [session, setSession] = useState(initialSession);
   const [media, setMedia] = useState(initialMedia);
+  const [resourcesUsed, setResourcesUsed] = useState(initialResourcesUsed || []);
+  const [attendance, setAttendance] = useState(() => {
+    const map = {};
+    for (const a of attendees) map[a.id] = true;
+    for (const row of initialAttendance || []) map[row.leadId] = !!row.attended;
+    return map;
+  });
   const [savingStep, setSavingStep] = useState(null);
   const [completing, setCompleting] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -276,8 +318,6 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
     } catch (err) { if (!silent) toast.error(err.message); } finally { if (!silent) setSavingStep(null); }
   }, [session.id]);
 
-  const saveStep1 = useCallback((p, silent) => saveStep(1, p, silent), [saveStep]);
-  const saveStep2 = useCallback((p, silent) => saveStep(2, p, silent), [saveStep]);
   const saveStep3 = useCallback((p, silent) => saveStep(3, p, silent), [saveStep]);
 
   async function refreshMedia() {
@@ -327,16 +367,13 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
 
       <div>
         <p className="text-foreground font-medium text-sm mb-2">Attendance</p>
-        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} sessionType={session.session_type} />
+        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} onAttendanceChange={setAttendance} />
       </div>
 
-      <StepPanel stepNumber={1} title="View Resource" workshopType={session.session_type} accessType="view_only" resourceFileId={session.step1_resource_file_id} resourceName={session.step1ResourceName} notes={session.step1_notes} onSave={saveStep1} saving={savingStep === 1} disabled={!active} />
-      <StepPanel stepNumber={2} title="Printable Resource" workshopType={session.session_type} accessType="printable" resourceFileId={session.step2_resource_file_id} resourceName={session.step2ResourceName} notes={session.step2_notes} onSave={saveStep2} saving={savingStep === 2} disabled={!active} />
-      <StepPanel stepNumber={3} title="Three Selected Careers" notes={session.step3_notes} onSave={saveStep3} saving={savingStep === 3} disabled={!active} hasResource={false} />
+      <ResourceSelectionPanel sessionId={session.id} workshopType={session.session_type} resourcesUsed={resourcesUsed} onUsed={setResourcesUsed}
+        recordUrl={`/api/counselling/sessions/${session.id}/resources`} disabled={!active} />
 
-      {session.session_type === "individual" && (
-        <AiComparisonPanel sessionId={session.id} leadName={session.leadName} initialComparisonJson={session.ai_comparison_json} initialShareToken={session.ai_share_token} />
-      )}
+      <StepPanel stepNumber={3} title="Three Selected Careers" notes={session.step3_notes} onSave={saveStep3} saving={savingStep === 3} disabled={!active} hasResource={false} />
 
       {media.length > 0 && (
         <div>
@@ -361,6 +398,17 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
           </div>
         </div>
       )}
+
+      <SessionSummaryPanel attendees={attendees} attendance={attendance} resourcesUsed={resourcesUsed} media={media} />
+
+      {session.session_type === "individual" && (
+        <AiComparisonPanel sessionId={session.id} leadName={session.leadName} initialComparisonJson={session.ai_comparison_json} initialShareToken={session.ai_share_token} />
+      )}
+
+      <div>
+        <p className="text-foreground font-medium text-sm mb-2">Career Choices & Stage</p>
+        <FinalStagePanel attendees={attendees} sessionType={session.session_type} />
+      </div>
 
       {active && (
         <div className="flex justify-end">
