@@ -18,9 +18,16 @@ export class B2Provider extends StorageProvider {
       throw new Error("B2Provider requires B2_KEY_ID, B2_APPLICATION_KEY, B2_BUCKET, and B2_ENDPOINT — not configured.");
     }
     this.bucket = B2_BUCKET;
+    // Accept the endpoint with or without a scheme (Backblaze's own
+    // dashboard shows it bare, e.g. "s3.us-east-005.backblazeb2.com").
+    // Unlike R2 (region is always "auto"), B2's S3-compatible API expects
+    // the real region embedded in the endpoint host, so it's parsed out
+    // here rather than hardcoded.
+    const endpoint = /^https?:\/\//.test(B2_ENDPOINT) ? B2_ENDPOINT : `https://${B2_ENDPOINT}`;
+    const regionMatch = B2_ENDPOINT.match(/^s3\.([^.]+)\./);
     this.client = new S3Client({
-      region: "auto",
-      endpoint: B2_ENDPOINT,
+      region: regionMatch ? regionMatch[1] : "us-east-005",
+      endpoint,
       credentials: { accessKeyId: B2_KEY_ID, secretAccessKey: B2_APPLICATION_KEY },
     });
   }
