@@ -182,15 +182,23 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
     } catch (err) { toast.error(err.message); }
   }
 
-  // Printable material only — opens an "attachment"-disposition signed
-  // URL so the browser saves it to disk instead of rendering it.
+  // Printable material only — fetches an "attachment"-disposition signed
+  // URL, then navigates an invisible <a download> to it. window.open()
+  // on an async result gets treated as a popup by most browsers and
+  // either gets blocked or just opens a blank tab instead of saving the
+  // file — a real same-tab link click reliably triggers the download.
   async function handleDownload(fileId) {
     try {
       const res = await apiFetch(`/api/resources/files/${fileId}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to download file.");
       if (!data.downloadUrl) return;
-      window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
+      const a = document.createElement("a");
+      a.href = data.downloadUrl;
+      a.download = data.fileName || "";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } catch (err) { toast.error(err.message); }
   }
 
