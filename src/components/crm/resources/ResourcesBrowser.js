@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Folder, FolderPlus, ChevronLeft, FileText, FileAudio, FileVideo, FileImage, File, UploadCloud, Trash2, Eye, Pencil, Loader2, X } from "lucide-react";
+import { Folder, FolderPlus, ChevronLeft, FileText, FileAudio, FileVideo, FileImage, File, UploadCloud, Trash2, Eye, Download, Pencil, Loader2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { formatBytes } from "@/lib/helpers/formatBytes";
 
@@ -182,6 +182,18 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
     } catch (err) { toast.error(err.message); }
   }
 
+  // Printable material only — opens an "attachment"-disposition signed
+  // URL so the browser saves it to disk instead of rendering it.
+  async function handleDownload(fileId) {
+    try {
+      const res = await apiFetch(`/api/resources/files/${fileId}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to download file.");
+      if (!data.downloadUrl) return;
+      window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
+    } catch (err) { toast.error(err.message); }
+  }
+
   async function handleDeleteFile(fileId) {
     try {
       const res = await apiFetch(`/api/resources/files/${fileId}`, { method: "DELETE" });
@@ -329,6 +341,11 @@ export default function ResourcesBrowser({ initialFolders, canManage }) {
                       {f.access_type === "printable" ? "Printable" : "View Only"}
                     </span>
                     <Eye className="h-4 w-4 text-muted-foreground" />
+                    {f.access_type === "printable" && (
+                      <button type="button" onClick={(e) => { e.stopPropagation(); handleDownload(f.id); }} className="text-muted-foreground hover:text-indigo-400 cursor-pointer" aria-label="Download">
+                        <Download className="h-4 w-4" />
+                      </button>
+                    )}
                     {canManage && <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteFile(f.id); }} className="text-muted-foreground hover:text-red-400 cursor-pointer" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>}
                   </div>
                 </div>

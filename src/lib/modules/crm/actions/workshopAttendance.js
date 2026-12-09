@@ -2,6 +2,11 @@ import "server-only";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED, paginate } from "@/lib/helpers/db";
+import { uploadFile, getFileUrl } from "@/lib/services/StorageService";
+import { stampPhotoTimestamp } from "@/lib/modules/crm/actions/sessionMedia";
+
+const MEDIA_MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
+const MEDIA_MIME_TYPE = { "image/jpeg": "photo", "video/webm": "video" };
 
 /**
  * Schools-only. A counsellor creates one "occurrence" of a group workshop
@@ -64,7 +69,8 @@ export async function getWorkshopSessionDetail(session, workshopSessionId) {
      ORDER BY l.name ASC`,
     workshopSession.stage_name ? [workshopSessionId, session.company_id, workshopSession.stage_name] : [workshopSessionId, session.company_id]
   );
-  return { session: workshopSession, roster };
+  const media = await listWorkshopMedia(session, workshopSessionId);
+  return { session: workshopSession, roster, media };
 }
 
 export async function saveWorkshopAttendance(session, workshopSessionId, rows, actorId) {
@@ -86,6 +92,56 @@ export async function saveWorkshopAttendance(session, workshopSessionId, rows, a
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 
   await logActivity({ userId: actorId, module: "leads", action: "workshop_attendance_save", entityType: "workshop_session", entityId: workshopSessionId, companyId: session.company_id, description: `Recorded attendance for ${rows.length} student(s)` });
+}
+
+/**
+ * Camera-verified proof the workshop happened — same server-timestamp
+ * rationale as counselling_session_media, but ONE row per capture, never
+ * fanned out per attendee: a workshop's roster can be the whole school,
+ * so there's no per-student shareable link here, just a record the
+ * counsellor (and GVE) can browse on the workshop's own page.
+ */
+export async function captureWorkshopMedia(session, { workshopSessionId, buffer, mimeType, fileName }, actorId) {
+  const mediaType = MEDIA_MIME_TYPE[mimeType];
+  if (!mediaType) { const e = new Error("Only JPEG photos and WebM clips are accepted."); e.status = 400; throw e; }
+  await assertWorkshopSessionOwned(session, workshopSessionId);
+
+  const capturedAt = new Date();
+  let finalBuffer = buffer;
+  if (mediaType === "photo") {
+    try { finalBuffer = await stampPhotoTimestamp(buffer, capturedAt); }
+    catch (err) { console.error("Photo timestamp stamping failed, storing unstamped:", err.message); }
+  }
+
+  const { key } = await uploadFile({
+    companyId: session.company_id,
+    category: "counselling-media",
+    buffer: finalBuffer,
+    fileName: fileName || `capture.${mediaType === "photo" ? "jpg" : "webm"}`,
+    mimeType,
+    maxSizeBytes: MEDIA_MAX_SIZE_BYTES,
+  });
+
+  const [result] = await pool.query(
+    `INSERT INTO workshop_session_media (company_id, workshop_session_id, media_type, file_url, captured_at, created_by)
+     VALUES (?,?,?,?,?,?)`,
+    [session.company_id, workshopSessionId, mediaType, key, capturedAt, actorId]
+  );
+  await logActivity({ userId: actorId, module: "leads", action: "workshop_media_capture", entityType: "workshop_session", entityId: workshopSessionId, companyId: session.company_id, description: `Captured a ${mediaType} during the workshop` });
+  return { id: result.insertId, mediaType };
+}
+
+export async function listWorkshopMedia(session, workshopSessionId) {
+  const [rows] = await pool.query(
+    `SELECT id, media_type AS mediaType, file_url AS fileUrl, captured_at AS capturedAt
+     FROM workshop_session_media WHERE workshop_session_id = ? AND company_id = ? ORDER BY captured_at ASC`,
+    [workshopSessionId, session.company_id]
+  );
+  const items = [];
+  for (const r of rows) {
+    items.push({ id: r.id, mediaType: r.mediaType, capturedAt: r.capturedAt, url: await getFileUrl(r.fileUrl, 600, "inline") });
+  }
+  return items;
 }
 
 export async function deleteWorkshopSession(session, workshopSessionId, actorId) {

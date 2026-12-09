@@ -9,7 +9,7 @@ export default async function WorkshopSessionPage({ params }) {
   const session = await getSession();
   if (!(await can(session, "workshops.manage"))) return <ForbiddenState />;
 
-  const { session: workshopSession, roster } = await getWorkshopSessionDetail(session, id);
+  const { session: workshopSession, roster, media } = await getWorkshopSessionDetail(session, id);
 
   return (
     <div>
@@ -17,7 +17,7 @@ export default async function WorkshopSessionPage({ params }) {
       <p className="text-muted-foreground text-sm mb-6">
         {workshopSession.stage_name ? `${workshopSession.stage_name} · ` : ""}{new Date(workshopSession.scheduled_at).toLocaleString()}
       </p>
-      <WorkshopDetailView workshopSession={workshopSession} initialRoster={roster} />
+      <WorkshopDetailView workshopSession={workshopSession} initialRoster={roster} initialMedia={media} />
     </div>
   );
 }

@@ -26,7 +26,7 @@ async function generateShareToken() {
  * doesn't carry a dependency for) — their captured_at is still accurate,
  * just not burned into the pixels.
  */
-async function stampPhotoTimestamp(buffer, date) {
+export async function stampPhotoTimestamp(buffer, date) {
   const label = `${date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })} (server time)`;
   const image = sharp(buffer).rotate(); // normalizes EXIF orientation before measuring/compositing
   const { width, height } = await image.metadata();

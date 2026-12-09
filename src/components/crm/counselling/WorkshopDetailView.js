@@ -2,8 +2,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2, Save, Trash2, X, FolderOpen } from "lucide-react";
+import { Loader2, Save, Trash2, X, FolderOpen, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Play, Pause } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import SessionCapture from "@/components/crm/counselling/SessionCapture";
 
 function DeleteWorkshopModal({ workshopSession, onClose, onDeleted }) {
   const [deleting, setDeleting] = useState(false);
@@ -38,12 +39,20 @@ function DeleteWorkshopModal({ workshopSession, onClose, onDeleted }) {
   );
 }
 
-export default function WorkshopDetailView({ workshopSession, initialRoster }) {
+export default function WorkshopDetailView({ workshopSession, initialRoster, initialMedia = [] }) {
   const router = useRouter();
   const [roster, setRoster] = useState(initialRoster);
   const [saving, setSaving] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [classFilter, setClassFilter] = useState(""); // "" | "11" | "12"
+  const [capturing, setCapturing] = useState(false);
+  const [media, setMedia] = useState(initialMedia);
+
+  async function refreshMedia() {
+    const res = await apiFetch(`/api/workshops/sessions/${workshopSession.id}`);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) setMedia(data.media || []);
+  }
 
   const visibleRoster = classFilter ? roster.filter((r) => String(r.class || "").includes(classFilter)) : roster;
   const allStudentAttended = visibleRoster.length > 0 && visibleRoster.every((r) => r.studentAttended);
@@ -81,6 +90,39 @@ export default function WorkshopDetailView({ workshopSession, initialRoster }) {
           <Trash2 className="h-3.5 w-3.5" /> Delete Workshop
         </button>
       </div>
+
+      {/* The presentation runs in another window during the workshop, so
+          this is the only way to prove it actually happened — same
+          server-timestamped auto-capture as a counselling session, just
+          not attributed to any one student since the roster can be the
+          whole school. */}
+      <div className="flex items-center justify-between">
+        <p className="text-foreground font-medium text-sm">Session Proof (Photo/Video)</p>
+        <button type="button" onClick={() => setCapturing((c) => !c)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer">
+          {capturing ? <><Pause className="h-3.5 w-3.5" /> Stop Capture</> : <><Play className="h-3.5 w-3.5" /> Start Capture</>}
+        </button>
+      </div>
+      <SessionCapture sessionId={workshopSession.id} uploadUrl={`/api/workshops/sessions/${workshopSession.id}/media`} active={capturing} paused={false} onCaptured={refreshMedia} />
+
+      {media.length > 0 && (
+        <div>
+          <p className="text-foreground font-medium text-sm mb-2">Captured Media</p>
+          <div className="bg-card border border-border rounded-xl divide-y divide-border">
+            {media.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="flex items-center gap-2 text-foreground">
+                  {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400" /> : <VideoIcon className="h-4 w-4 text-indigo-400" />}
+                  {new Date(m.capturedAt).toLocaleString()}
+                </span>
+                <a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
+                  <LinkIcon className="h-3 w-3" /> Open
+                </a>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">

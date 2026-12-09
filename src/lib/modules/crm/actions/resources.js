@@ -154,7 +154,7 @@ export async function deleteResourceFile(session, fileId, actorId) {
  * never an "attachment" one that would force a save-to-disk download. */
 export async function getResourceFileViewUrl(session, fileId) {
   const ownerId = await resolveOwningCompanyId(session);
-  const [[file]] = await pool.query(`SELECT file_url, file_name, file_type FROM resource_files WHERE id=? AND company_id=? AND is_deleted=0`, [fileId, ownerId]);
+  const [[file]] = await pool.query(`SELECT file_url, file_name, file_type, access_type FROM resource_files WHERE id=? AND company_id=? AND is_deleted=0`, [fileId, ownerId]);
   if (!file) { const e = new Error("File not found."); e.status = 404; throw e; }
   const url = await getFileUrl(file.file_url, 300, "inline");
   // Browsers can't render ppt/xlsx/docx/csv/txt inline even with the
@@ -166,5 +166,8 @@ export async function getResourceFileViewUrl(session, fileId) {
     const publicUrl = await getPublicFileUrl(file.file_url, 600, "inline");
     viewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(publicUrl)}`;
   }
-  return { url, viewerUrl, fileName: file.file_name };
+  // Printable material is meant to be handed out, so it alone also gets
+  // an "attachment"-disposition URL to save a local copy for printing.
+  const downloadUrl = file.access_type === "printable" ? await getFileUrl(file.file_url, 300, "attachment") : null;
+  return { url, viewerUrl, downloadUrl, fileName: file.file_name };
 }

@@ -20,7 +20,7 @@ function randomBetween(min, max) {
  * sends one, on purpose, per the explicit "time stamp system ke hisab
  * se nhi, auto matic net se detect kare" requirement.
  */
-export default function SessionCapture({ sessionId, attendeeLeadIds, active, paused, onCaptured }) {
+export default function SessionCapture({ sessionId, attendeeLeadIds, uploadUrl, active, paused, onCaptured }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const timersRef = useRef([]);
@@ -53,8 +53,8 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, pau
       try {
         const formData = new FormData();
         formData.append("file", blob, fileName);
-        formData.append("leadIds", JSON.stringify(attendeeLeadIds));
-        const res = await apiFetch(`/api/counselling/sessions/${sessionId}/media`, { method: "POST", body: formData });
+        if (attendeeLeadIds) formData.append("leadIds", JSON.stringify(attendeeLeadIds));
+        const res = await apiFetch(uploadUrl || `/api/counselling/sessions/${sessionId}/media`, { method: "POST", body: formData });
         if (res.ok) onCaptured?.();
       } catch { /* a single failed capture never stops the rest of the session */ }
     }
@@ -155,7 +155,7 @@ export default function SessionCapture({ sessionId, attendeeLeadIds, active, pau
       streamRef.current?.getTracks().forEach((t) => t.stop());
       setStatus("stopped");
     };
-  }, [active, sessionId, attendeeLeadIds, onCaptured]);
+  }, [active, sessionId, attendeeLeadIds, uploadUrl, onCaptured]);
 
   if (!active) {
     return (
