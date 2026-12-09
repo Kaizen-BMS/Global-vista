@@ -258,6 +258,13 @@ function SessionSummaryPanel({ attendees, attendance, resourcesUsed, media }) {
 
 export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia, initialResourcesUsed }) {
   const [session, setSession] = useState(initialSession);
+  // Stable across renders — SessionRunner re-renders every second (the
+  // duration ticker), and a brand-new array/function identity on every
+  // tick was tearing down and restarting SessionCapture's whole effect
+  // (camera stream + screen share + every scheduled timer) every second.
+  // Camera silently re-grants, but screen sharing has no persisted
+  // permission, so its browser picker kept reopening every second.
+  const attendeeLeadIds = useMemo(() => attendees.map((a) => a.id), [attendees]);
   const [media, setMedia] = useState(initialMedia);
   const [resourcesUsed, setResourcesUsed] = useState(initialResourcesUsed || []);
   const [attendance, setAttendance] = useState(() => {
@@ -320,11 +327,11 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
 
   const saveStep3 = useCallback((p, silent) => saveStep(3, p, silent), [saveStep]);
 
-  async function refreshMedia() {
+  const refreshMedia = useCallback(async () => {
     const res = await apiFetch(`/api/counselling/sessions/${session.id}`);
     const data = await res.json().catch(() => ({}));
     if (res.ok) setMedia(data.media || []);
-  }
+  }, [session.id]);
 
   async function deleteMedia(mediaId) {
     try {
@@ -359,7 +366,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
         )}
       </div>
 
-      <SessionCapture sessionId={session.id} attendeeLeadIds={attendees.map((a) => a.id)} active={active && !paused} paused={paused} onCaptured={refreshMedia} />
+      <SessionCapture sessionId={session.id} attendeeLeadIds={attendeeLeadIds} active={active && !paused} paused={paused} onCaptured={refreshMedia} />
       {active && (
         <div className="flex justify-end -mt-3">
           <button type="button" onClick={togglePause}

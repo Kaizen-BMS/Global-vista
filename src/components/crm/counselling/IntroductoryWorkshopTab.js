@@ -118,6 +118,7 @@ export default function IntroductoryWorkshopTab({ stages }) {
                 <p className="text-muted-foreground text-xs">{s.stage_name ? `${s.stage_name} · ` : ""}{new Date(s.scheduled_at).toLocaleString()} · {s.recordedCount} attendance record(s)</p>
               </div>
             </div>
+            <span className={`text-xs shrink-0 ${s.completed_at ? "text-emerald-400" : "text-amber-400"}`}>{s.completed_at ? "Completed" : "In progress"}</span>
           </button>
         ))}
       </div>

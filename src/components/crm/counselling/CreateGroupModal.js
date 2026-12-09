@@ -100,14 +100,14 @@ export default function CreateGroupModal({ onClose, onCreated }) {
                 </button>
               ))}
               <span className="flex-1" />
-              <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
-                <input type="checkbox" checked={isClassFullySelected("11")} onChange={(e) => toggleClassSelection("11", e.target.checked)} className="cursor-pointer h-3.5 w-3.5" />
+              <div onClick={() => toggleClassSelection("11", !isClassFullySelected("11"))} className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer select-none">
+                <input type="checkbox" checked={isClassFullySelected("11")} readOnly className="pointer-events-none cursor-pointer h-3.5 w-3.5" />
                 All 11th
-              </label>
-              <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
-                <input type="checkbox" checked={isClassFullySelected("12")} onChange={(e) => toggleClassSelection("12", e.target.checked)} className="cursor-pointer h-3.5 w-3.5" />
+              </div>
+              <div onClick={() => toggleClassSelection("12", !isClassFullySelected("12"))} className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer select-none">
+                <input type="checkbox" checked={isClassFullySelected("12")} readOnly className="pointer-events-none cursor-pointer h-3.5 w-3.5" />
                 All 12th
-              </label>
+              </div>
             </div>
             <div className="border border-border rounded-lg divide-y divide-border max-h-64 overflow-y-auto">
               {loadingStudents ? (
@@ -115,11 +115,11 @@ export default function CreateGroupModal({ onClose, onCreated }) {
               ) : visibleStudents.length === 0 ? (
                 <p className="text-muted-foreground text-xs text-center py-6">No students match this filter.</p>
               ) : visibleStudents.map((s) => (
-                <label key={s.id} className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-muted/40">
-                  <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} className="cursor-pointer" />
+                <div key={s.id} onClick={() => toggle(s.id)} className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-muted/40 select-none">
+                  <input type="checkbox" checked={selected.includes(s.id)} readOnly className="pointer-events-none cursor-pointer" />
                   <span className="text-foreground">{s.name}</span>
                   {s.class && <span className="text-muted-foreground text-xs">{s.class}</span>}
-                </label>
+                </div>
               ))}
             </div>
           </div>

@@ -185,6 +185,16 @@ export async function deleteWorkshopSession(session, workshopSessionId, actorId)
   await pool.query(`UPDATE workshop_sessions SET is_deleted=1, updated_by=? WHERE id=? AND company_id=?`, [actorId, workshopSessionId, session.company_id]);
 }
 
+/** The explicit "we're done" action a Micro-Group/Individual session
+ * already had — Introductory Workshops only had attendance-taking, with
+ * no clear signal the counsellor had actually finished running it. */
+export async function completeWorkshopSession(session, workshopSessionId, actorId) {
+  const workshopSession = await assertWorkshopSessionOwned(session, workshopSessionId);
+  if (workshopSession.completed_at) { const e = new Error("This workshop is already marked completed."); e.status = 400; throw e; }
+  await pool.query(`UPDATE workshop_sessions SET completed_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ? AND company_id = ?`, [actorId, workshopSessionId, session.company_id]);
+  await logActivity({ userId: actorId, module: "leads", action: "workshop_complete", entityType: "workshop_session", entityId: workshopSessionId, companyId: session.company_id, description: `Completed workshop "${workshopSession.title}"` });
+}
+
 export async function getWorkshopAttendanceSummary(session) {
   const [rows] = await pool.query(
     `SELECT ws.id, ws.title, ws.scheduled_at,
