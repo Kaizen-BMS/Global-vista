@@ -17,9 +17,20 @@ export default function AddGroupMembersModal({ groupId, theme, existingLeadIds, 
 
   const visibleStudents = classFilter ? students.filter((s) => String(s.class || "").includes(classFilter)) : students;
 
-  function selectAllByClass(cls) {
-    const ids = students.filter((s) => String(s.class || "").includes(cls)).map((s) => s.id);
-    setSelected((prev) => [...new Set([...prev, ...ids])].slice(0, remainingSlots));
+  function classIds(cls) {
+    return students.filter((s) => String(s.class || "").includes(cls)).map((s) => s.id);
+  }
+
+  function isClassFullySelected(cls) {
+    const ids = classIds(cls);
+    return ids.length > 0 && ids.every((id) => selected.includes(id));
+  }
+
+  function toggleClassSelection(cls, checked) {
+    const ids = classIds(cls);
+    setSelected((prev) => checked
+      ? [...new Set([...prev, ...ids])].slice(0, remainingSlots)
+      : prev.filter((id) => !ids.includes(id)));
   }
 
   const loadCandidates = useCallback(async () => {
@@ -74,8 +85,14 @@ export default function AddGroupMembersModal({ groupId, theme, existingLeadIds, 
               </button>
             ))}
             <span className="flex-1" />
-            <button type="button" onClick={() => selectAllByClass("11")} className="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Select all 11th</button>
-            <button type="button" onClick={() => selectAllByClass("12")} className="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Select all 12th</button>
+            <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
+              <input type="checkbox" checked={isClassFullySelected("11")} onChange={(e) => toggleClassSelection("11", e.target.checked)} className="cursor-pointer h-3.5 w-3.5" />
+              All 11th
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
+              <input type="checkbox" checked={isClassFullySelected("12")} onChange={(e) => toggleClassSelection("12", e.target.checked)} className="cursor-pointer h-3.5 w-3.5" />
+              All 12th
+            </label>
           </div>
           <div className="border border-border rounded-lg divide-y divide-border max-h-64 overflow-y-auto">
             {loading ? (
