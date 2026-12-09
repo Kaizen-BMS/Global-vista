@@ -5,6 +5,16 @@ import { ChevronRight, Home } from "lucide-react";
 import { PLATFORM_NAV_ITEMS, ALL_NAV_ITEMS } from "@/lib/constants/navItems";
 import { getCrmTerms } from "@/lib/helpers/crmTerms";
 
+// Static grouping segments that only exist to host a dynamic [id] one
+// level below them (/workspace/counselling/groups/[groupId], .../individual/
+// [leadId], .../workshops/[id], .../sessions/[sessionId]) — unlike the
+// common list -> [id] pattern (e.g. /workspace/lead-management/[id]), the
+// bare path through one of these ("/workspace/counselling/groups") has no
+// page of its own, so it must never be guessed as linkable even though it
+// sits right where that heuristic looks (segment index 1, right after a
+// known top-level route).
+const STATIC_GROUPING_SEGMENTS = new Set(["groups", "individual", "workshops", "sessions"]);
+
 function humanize(segment) {
   if (/^[0-9a-f-]{8,}$/i.test(segment) || /^\d+$/.test(segment)) return "Details";
   return segment.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -35,7 +45,7 @@ export default function Breadcrumbs({ scope, isChildCompany = false }) {
     // Breadcrumbs reads ALL_NAV_ITEMS directly (not getVisibleNavItems),
     // so the Lead→Student relabel needs its own override here too.
     const label = known?.href === "/workspace/lead-management" ? terms.plural : known?.label || humanize(seg);
-    const linkable = !!known || (i === 1 && firstSegmentIsKnownList);
+    const linkable = !!known || (i === 1 && firstSegmentIsKnownList && !STATIC_GROUPING_SEGMENTS.has(seg));
     return { href: acc, label, isLast, linkable };
   });
 

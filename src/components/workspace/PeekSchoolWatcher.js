@@ -3,10 +3,22 @@ import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { apiFetch } from "@/components/shared/apiClient";
 
-// Matches the lead's own detail page AND its sub-routes (e.g. /edit) — a
-// peek should survive navigating within the same lead, just not to
-// anywhere else (the combined list, dashboard, another page entirely).
-const LEAD_DETAIL_RE = /^\/workspace\/lead-management\/\d+(\/|$)/;
+// Matches the lead's own detail page AND its sub-routes (e.g. /edit), plus
+// every per-school counselling detail page GVE's combined views can peek
+// into (a group, an individual student's session, a workshop, a single
+// session) — a peek should survive navigating within that same
+// lead/group/session, just not to anywhere else (the combined list,
+// dashboard, another page entirely).
+const PEEK_PERSIST_PATTERNS = [
+  /^\/workspace\/lead-management\/\d+(\/|$)/,
+  /^\/workspace\/counselling\/groups\/\d+(\/|$)/,
+  /^\/workspace\/counselling\/individual\/\d+(\/|$)/,
+  /^\/workspace\/counselling\/workshops\/\d+(\/|$)/,
+  /^\/workspace\/counselling\/sessions\/\d+(\/|$)/,
+];
+function isPeekPersistPath(path) {
+  return PEEK_PERSIST_PATTERNS.some((re) => re.test(path));
+}
 
 /**
  * Mounted once, always present (same pattern as OnboardingTour/
