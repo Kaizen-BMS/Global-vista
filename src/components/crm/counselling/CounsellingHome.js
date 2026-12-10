@@ -70,7 +70,7 @@ function SessionMediaBrowser({ schools }) {
         ) : items.map((m) => (
           <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
             <span className="flex items-center gap-2.5 min-w-0 text-foreground">
-              {m.mediaType === "photo" ? <ImageIcon className="h-4 w-4 text-indigo-400 shrink-0" /> : <VideoIcon className="h-4 w-4 text-indigo-400 shrink-0" />}
+              {m.mediaType === "video" ? <VideoIcon className="h-4 w-4 text-indigo-400 shrink-0" /> : <ImageIcon className="h-4 w-4 text-indigo-400 shrink-0" />}
               <span className="truncate">{m.schoolName} · {SESSION_TYPE_LABEL[m.sessionType] || m.sessionType} · {m.subjectLabel}</span>
             </span>
             <span className="flex items-center gap-3 shrink-0">

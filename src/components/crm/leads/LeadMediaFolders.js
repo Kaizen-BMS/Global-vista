@@ -41,9 +41,9 @@ function FolderWindow({ leadId, folder, onClose }) {
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
               {items.map((item) => (
-                <button key={item.id} type="button" onClick={() => item.mediaType === "photo" ? setPreview(item) : window.open(item.url, "_blank", "noopener,noreferrer")}
+                <button key={item.id} type="button" onClick={() => item.mediaType !== "video" ? setPreview(item) : window.open(item.url, "_blank", "noopener,noreferrer")}
                   className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted/40 transition cursor-pointer text-center">
-                  {item.mediaType === "photo" ? (
+                  {item.mediaType !== "video" ? (
                     <img src={item.url} alt="" className="h-16 w-16 object-cover rounded-md border border-border" />
                   ) : (
                     <div className="h-16 w-16 flex items-center justify-center rounded-md border border-border bg-muted">

@@ -139,7 +139,7 @@ function formatFolderDate(d) {
 export async function listMediaFoldersForLead(session, leadId) {
   const [rows] = await pool.query(
     `SELECT m.session_id AS sessionId, s.session_type AS sessionType, s.started_at AS startedAt, g.display_name AS groupName,
-            COUNT(*) AS mediaCount, SUM(m.media_type = 'photo') AS photoCount, SUM(m.media_type = 'video') AS videoCount
+            COUNT(*) AS mediaCount, SUM(m.media_type IN ('photo','screen')) AS photoCount, SUM(m.media_type = 'video') AS videoCount
      FROM counselling_session_media m
      JOIN counselling_sessions s ON s.id = m.session_id
      LEFT JOIN counselling_groups g ON g.id = s.group_id
