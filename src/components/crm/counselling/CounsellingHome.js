@@ -2,7 +2,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Trash2 } from "lucide-react";
+import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
 import IntroductoryWorkshopTab from "@/components/crm/counselling/IntroductoryWorkshopTab";
@@ -93,7 +93,8 @@ function SessionMediaBrowser({ schools }) {
 export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stages = [], stats = null, schools = [] }) {
   const router = useRouter();
   const [ownerTab, setOwnerTab] = useState("groups");
-  const [adminWorkshopType, setAdminWorkshopType] = useState("introductory");
+  const [mediaWorkshopType, setMediaWorkshopType] = useState("introductory");
+  const [expandedSchools, setExpandedSchools] = useState(() => new Set());
   const [tab, setTab] = useState("groups");
   const [groups, setGroups] = useState(initialGroups);
   const [showCreate, setShowCreate] = useState(false);
@@ -131,6 +132,14 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
     } catch (err) { toast.error(err.message); setOpening(null); }
   }
 
+  function toggleSchoolExpanded(companyId) {
+    setExpandedSchools((prev) => {
+      const next = new Set(prev);
+      next.has(companyId) ? next.delete(companyId) : next.add(companyId);
+      return next;
+    });
+  }
+
   if (isOwner) {
     return (
       <div className="space-y-4">
@@ -148,7 +157,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
         )}
 
         <div className="flex items-center gap-1 border-b border-border">
-          {[{ k: "groups", label: "Micro Groups" }, { k: "media", label: "Session Media" }, { k: "admin", label: "Admin Dashboard" }].map((t) => (
+          {[{ k: "groups", label: "Micro Groups" }, { k: "media", label: "Session Media" }].map((t) => (
             <button key={t.k} type="button" onClick={() => setOwnerTab(t.k)}
               className={`px-4 py-2.5 text-sm font-medium cursor-pointer border-b-2 transition ${ownerTab === t.k ? "border-indigo-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
               {t.label}
@@ -157,37 +166,67 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
         </div>
 
         {ownerTab === "media" ? (
-          <SessionMediaBrowser schools={schools} />
-        ) : ownerTab === "admin" ? (
-          <div className="space-y-3">
-            <div className="flex items-center gap-1.5">
-              {[{ k: "introductory", label: "Introductory Workshop" }, { k: "micro_group", label: "Micro-Group Workshop" }].map((t) => (
-                <button key={t.k} type="button" onClick={() => setAdminWorkshopType(t.k)}
-                  className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${adminWorkshopType === t.k ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
-                  {t.label}
-                </button>
-              ))}
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <div className="flex items-center gap-1.5">
+                {[{ k: "introductory", label: "Introductory Workshop" }, { k: "micro_group", label: "Micro-Group Workshop" }].map((t) => (
+                  <button key={t.k} type="button" onClick={() => setMediaWorkshopType(t.k)}
+                    className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${mediaWorkshopType === t.k ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <AdminSessionOverview workshopType={mediaWorkshopType} homeCompanyId={homeCompanyId} gveCompanyId={gveCompanyId} />
             </div>
-            <AdminSessionOverview workshopType={adminWorkshopType} homeCompanyId={homeCompanyId} gveCompanyId={gveCompanyId} />
+            <div className="space-y-2">
+              <p className="text-foreground font-medium text-sm">Captured Media</p>
+              <SessionMediaBrowser schools={schools} />
+            </div>
           </div>
-        ) : (
-          <div className="bg-card border border-border rounded-xl divide-y divide-border">
-            {groups.length === 0 ? (
-              <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups created at any school yet.</p>
-            ) : groups.map((g) => (
-              <button key={g.id} type="button" disabled={opening === g.id} onClick={() => openGroup(g)}
-                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition cursor-pointer disabled:opacity-60">
-                <div className="flex items-center gap-3 min-w-0">
-                  {opening === g.id ? <Loader2 className="h-4 w-4 text-indigo-400 shrink-0 animate-spin" /> : <Users className="h-4 w-4 text-indigo-400 shrink-0" />}
-                  <div className="min-w-0">
-                    <p className="text-foreground text-sm font-medium truncate">{g.display_name}</p>
-                    <p className="text-muted-foreground text-xs">{g.schoolName} · {THEME_LABEL[g.theme]} · {g.memberCount} student(s) · {g.completedSessions} session(s) completed</p>
+        ) : (() => {
+          const bySchool = new Map();
+          for (const g of groups) {
+            if (!bySchool.has(g.companyId)) bySchool.set(g.companyId, { schoolName: g.schoolName, rows: [] });
+            bySchool.get(g.companyId).rows.push(g);
+          }
+          return groups.length === 0 ? (
+            <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups created at any school yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {[...bySchool.entries()].map(([companyId, group]) => {
+                const isOpen = expandedSchools.has(companyId);
+                return (
+                  <div key={companyId} className="bg-card border border-border rounded-xl overflow-hidden">
+                    <button type="button" onClick={() => toggleSchoolExpanded(companyId)}
+                      className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer hover:bg-muted/40 transition">
+                      <span className="flex items-center gap-2 text-foreground text-sm font-medium">
+                        {isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+                        {group.schoolName}
+                      </span>
+                      <span className="text-muted-foreground text-xs shrink-0">{group.rows.length} group(s)</span>
+                    </button>
+                    {isOpen && (
+                      <div className="divide-y divide-border border-t border-border">
+                        {group.rows.map((g) => (
+                          <button key={g.id} type="button" disabled={opening === g.id} onClick={() => openGroup(g)}
+                            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 transition cursor-pointer disabled:opacity-60">
+                            <div className="flex items-center gap-3 min-w-0">
+                              {opening === g.id ? <Loader2 className="h-4 w-4 text-indigo-400 shrink-0 animate-spin" /> : <Users className="h-4 w-4 text-indigo-400 shrink-0" />}
+                              <div className="min-w-0">
+                                <p className="text-foreground text-sm font-medium truncate">{g.display_name}</p>
+                                <p className="text-muted-foreground text-xs">{THEME_LABEL[g.theme]} · {g.memberCount} student(s) · {g.completedSessions} session(s) completed</p>
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
     );
   }
