@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Play, Loader2, CheckCircle2, Clock, UserPlus, UserMinus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
+import { useBreadcrumbLabel } from "@/lib/helpers/breadcrumbLabel";
 import AddGroupMembersModal from "@/components/crm/counselling/AddGroupMembersModal";
 
 const MAX_GROUP_SIZE = 20;
@@ -44,6 +45,7 @@ function DeleteGroupModal({ group, onClose, onDeleted }) {
 
 export default function GroupDetailView({ group, members: initialMembers, initialSessions }) {
   const router = useRouter();
+  useBreadcrumbLabel(group.display_name);
   const [members, setMembers] = useState(initialMembers);
   const [sessions, setSessions] = useState(initialSessions);
   const [starting, setStarting] = useState(false);
@@ -120,10 +122,12 @@ export default function GroupDetailView({ group, members: initialMembers, initia
             <button key={s.id} type="button" onClick={() => router.push(`/workspace/counselling/sessions/${s.id}`)}
               className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 transition cursor-pointer">
               <span className="flex items-center gap-2 text-sm text-foreground">
-                {s.status === "completed" ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : <Clock className="h-3.5 w-3.5 text-amber-400" />}
+                {s.status === "completed" ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : s.capture_ended_at ? <Clock className="h-3.5 w-3.5 text-amber-400" /> : <Clock className="h-3.5 w-3.5 text-indigo-400" />}
                 {new Date(s.started_at).toLocaleString()}
               </span>
-              <span className="text-muted-foreground text-xs">{s.counsellorName} · {s.status === "completed" ? `Completed · ${s.durationMinutes ?? 0} min` : "In progress"}</span>
+              <span className="text-muted-foreground text-xs">
+                {s.counsellorName} · {s.status === "completed" ? `Completed · ${s.durationMinutes ?? 0} min` : s.capture_ended_at ? "Awaiting completion" : "In progress"}
+              </span>
             </button>
           ))}
         </div>

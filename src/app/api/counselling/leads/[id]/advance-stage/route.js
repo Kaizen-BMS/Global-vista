@@ -8,6 +8,7 @@ export const POST = withCsrf(withErrorHandling(async (request, ctx) => {
   const { id } = await ctx.params;
   const session = await getSession();
   if (!(await can(session, "leads.update"))) return forbidden();
-  await advanceGroupMemberStage(session, id, session.id);
+  const body = await request.json().catch(() => ({}));
+  await advanceGroupMemberStage(session, id, body.sessionId, session.id);
   return ok();
 }));

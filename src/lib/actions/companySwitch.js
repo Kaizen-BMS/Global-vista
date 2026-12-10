@@ -13,7 +13,7 @@ import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLO
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
 import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL } from "@/lib/modules/crm/actions/udaanStatistics";
 import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
-import { getFileUrl } from "@/lib/services/StorageService";
+import { getFileUrl, deleteFile } from "@/lib/services/StorageService";
 
 // The permanent super-admin account can always switch (unchanged default);
 // any other role can be granted the same ability via the "Switch to Child
@@ -1110,6 +1110,74 @@ export async function getAggregatedSessionMedia(session, { companyIds = null } =
     });
   }
   return items;
+}
+
+/**
+ * GVE-only delete for the combined Session Media browser above. The media
+ * row belongs to a SCHOOL's own company_id, not GVE's (session.company_id
+ * here is GVE itself) — deleteSessionMediaCapture/deleteWorkshopMediaItem
+ * can't be reused as-is since both scope their WHERE to the acting
+ * session's own company_id. compositeId is the "sessionType:rawId" shape
+ * getAggregatedSessionMedia hands back (rawId is MIN(m.id) for a
+ * counselling capture's fanned-out attendee rows, or the row id directly
+ * for a workshop capture).
+ */
+export async function deleteAggregatedSessionMedia(session, compositeId) {
+  const ids = await aggregatedCompanyIds(session); // throws 403 if this account isn't GVE
+  const [sessionType, rawId] = String(compositeId).split(":");
+  const mediaId = Number(rawId);
+  if (!mediaId) { const e = new Error("Invalid media id."); e.status = 400; throw e; }
+
+  if (sessionType === "introductory") {
+    const [[row]] = await pool.query(`SELECT file_url FROM workshop_session_media WHERE id = ? AND company_id IN (?)`, [mediaId, ids]);
+    if (!row) { const e = new Error("Media not found."); e.status = 404; throw e; }
+    await pool.query(`DELETE FROM workshop_session_media WHERE id = ?`, [mediaId]);
+    deleteFile(row.file_url).catch((err) => console.error("Workshop media delete failed:", err.message));
+  } else {
+    const [[row]] = await pool.query(`SELECT session_id, file_url, company_id FROM counselling_session_media WHERE id = ? AND company_id IN (?)`, [mediaId, ids]);
+    if (!row) { const e = new Error("Media not found."); e.status = 404; throw e; }
+    await pool.query(`DELETE FROM counselling_session_media WHERE session_id = ? AND file_url = ? AND company_id = ?`, [row.session_id, row.file_url, row.company_id]);
+    deleteFile(row.file_url).catch((err) => console.error("Session media delete failed:", err.message));
+  }
+}
+
+/**
+ * The "Admin Side Dashboard" hierarchical browser: every school's sessions
+ * for one workshop type (introductory or micro_group), flat rows the UI
+ * groups and collapses per school itself. Session Stage is deliberately
+ * just Exit/Complete (collapsing Micro-Group's in-progress vs
+ * exited-awaiting-careers distinction into one "Exit" bucket) to match
+ * what this view is meant to show at a glance.
+ */
+export async function getAggregatedSessionOverview(session, workshopType) {
+  const ids = await aggregatedCompanyIds(session);
+  if (workshopType === "introductory") {
+    const [rows] = await pool.query(
+      `SELECT ws.id, ws.company_id AS companyId, co.name AS schoolName, ws.title AS subjectLabel,
+              ws.scheduled_at AS startedAt, ws.completed_at AS completedAt,
+              TIMESTAMPDIFF(MINUTE, ws.scheduled_at, ws.completed_at) AS durationMinutes,
+              (SELECT COUNT(*) FROM workshop_attendance wa WHERE wa.workshop_session_id = ws.id AND wa.student_attended = 1) AS presentCount,
+              (SELECT COUNT(*) FROM workshop_attendance wa WHERE wa.workshop_session_id = ws.id) AS totalCount
+       FROM workshop_sessions ws JOIN companies co ON co.id = ws.company_id
+       WHERE ws.company_id IN (?) AND ws.is_deleted = 0
+       ORDER BY co.name ASC, ws.scheduled_at DESC`,
+      [ids]
+    );
+    return rows;
+  }
+  const [rows] = await pool.query(
+    `SELECT s.id, s.company_id AS companyId, co.name AS schoolName, g.display_name AS subjectLabel,
+            s.started_at AS startedAt, s.completed_at AS completedAt,
+            TIMESTAMPDIFF(MINUTE, s.started_at, COALESCE(s.completed_at, s.capture_ended_at)) AS durationMinutes,
+            (SELECT COUNT(*) FROM counselling_session_attendance a WHERE a.session_id = s.id AND a.attended = 1) AS presentCount,
+            (SELECT COUNT(*) FROM counselling_session_attendance a WHERE a.session_id = s.id) AS totalCount
+     FROM counselling_sessions s JOIN companies co ON co.id = s.company_id
+     LEFT JOIN counselling_groups g ON g.id = s.group_id
+     WHERE s.company_id IN (?) AND s.session_type = 'micro_group'
+     ORDER BY co.name ASC, s.started_at DESC`,
+    [ids]
+  );
+  return rows;
 }
 
 export async function getAggregatedProjectUdaanStats(session, filters = {}) {

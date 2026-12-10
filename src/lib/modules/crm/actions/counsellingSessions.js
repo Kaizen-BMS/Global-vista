@@ -129,7 +129,7 @@ export async function saveLeadCareerChoices(session, leadId, { careerChoice1, ca
  * on exactly those three being set, so the group session is where the
  * counsellor is made to collect them before anyone progresses.
  */
-export async function advanceGroupMemberStage(session, leadId, actorId) {
+export async function advanceGroupMemberStage(session, leadId, sessionId, actorId) {
   const values = await getLeadCustomFieldValues(session, leadId);
   const byKey = Object.fromEntries(values.map((v) => [v.field_key, v.value]));
   const filled = CAREER_CHOICE_KEYS.every((k) => String(byKey[k] || "").trim());
@@ -139,13 +139,32 @@ export async function advanceGroupMemberStage(session, leadId, actorId) {
     throw e;
   }
   await moveToNextStage(session, leadId, actorId);
+  // Tracks "moved during THIS session" (leads.stage itself is a single,
+  // continuously-advancing value with no session context of its own) —
+  // completeSession's gate below reads this, not leads.stage.
+  if (sessionId) {
+    await pool.query(`UPDATE counselling_session_attendance SET stage_moved_at = CURRENT_TIMESTAMP WHERE session_id = ? AND lead_id = ?`, [sessionId, leadId]);
+  }
 }
 
 async function assertOwnActiveSession(session, sessionId) {
-  const [[row]] = await pool.query(`SELECT id, status FROM counselling_sessions WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
+  const [[row]] = await pool.query(`SELECT id, status, session_type FROM counselling_sessions WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
   if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
   if (row.status !== "in_progress") { const e = new Error("This session has already been completed."); e.status = 400; throw e; }
   return row;
+}
+
+/**
+ * Ends the live/capture phase of a Micro-Group session (stops capture,
+ * locks attendance/resources/notes) without marking it complete — the
+ * counsellor still needs to come back and fill career choices + move
+ * everyone's stage first. Individual sessions don't use this two-phase
+ * close; they complete directly via completeSession.
+ */
+export async function exitSessionCapture(session, sessionId, actorId) {
+  await assertOwnActiveSession(session, sessionId);
+  await pool.query(`UPDATE counselling_sessions SET capture_ended_at = CURRENT_TIMESTAMP WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
+  await logActivity({ userId: actorId, module: "counselling", action: "session_exit", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: "Exited the session (not yet completed)" });
 }
 
 /**
@@ -176,15 +195,26 @@ export async function saveSessionStep(session, sessionId, step, { resourceFileId
 }
 
 export async function completeSession(session, sessionId, actorId) {
-  await assertOwnActiveSession(session, sessionId);
+  const row = await assertOwnActiveSession(session, sessionId);
+  if (row.session_type === "micro_group") {
+    const [[check]] = await pool.query(
+      `SELECT COUNT(*) AS pending FROM counselling_session_attendance WHERE session_id = ? AND attended = 1 AND stage_moved_at IS NULL`,
+      [sessionId]
+    );
+    if (check.pending > 0) {
+      const e = new Error("Every present student must have their 3 career choices filled in and be moved to the next stage before completing this session.");
+      e.status = 400;
+      throw e;
+    }
+  }
   await pool.query(`UPDATE counselling_sessions SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
   await logActivity({ userId: actorId, module: "counselling", action: "session_complete", entityType: "counselling_session", entityId: sessionId, companyId: session.company_id, description: "Completed the counselling session" });
 }
 
 export async function listSessionsForGroup(session, groupId) {
   const [rows] = await pool.query(
-    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName,
-            TIMESTAMPDIFF(MINUTE, s.started_at, s.completed_at) AS durationMinutes
+    `SELECT s.id, s.status, s.started_at, s.completed_at, s.capture_ended_at, u.name AS counsellorName,
+            TIMESTAMPDIFF(MINUTE, s.started_at, COALESCE(s.completed_at, s.capture_ended_at)) AS durationMinutes
      FROM counselling_sessions s LEFT JOIN users u ON u.id = s.counsellor_id
      WHERE s.group_id = ? AND s.company_id = ? ORDER BY s.started_at DESC`,
     [groupId, session.company_id]
@@ -194,8 +224,8 @@ export async function listSessionsForGroup(session, groupId) {
 
 export async function listSessionsForLead(session, leadId) {
   const [rows] = await pool.query(
-    `SELECT s.id, s.status, s.started_at, s.completed_at, u.name AS counsellorName,
-            TIMESTAMPDIFF(MINUTE, s.started_at, s.completed_at) AS durationMinutes
+    `SELECT s.id, s.status, s.started_at, s.completed_at, s.capture_ended_at, u.name AS counsellorName,
+            TIMESTAMPDIFF(MINUTE, s.started_at, COALESCE(s.completed_at, s.capture_ended_at)) AS durationMinutes
      FROM counselling_sessions s LEFT JOIN users u ON u.id = s.counsellor_id
      WHERE s.lead_id = ? AND s.company_id = ? ORDER BY s.started_at DESC`,
     [leadId, session.company_id]
@@ -208,7 +238,7 @@ export async function getSessionDetail(session, sessionId) {
     `SELECT s.*, u.name AS counsellorName, g.display_name AS groupName, l.name AS leadName,
             f1.file_name AS step1ResourceName, f1.folder_id AS step1FolderId,
             f2.file_name AS step2ResourceName, f2.folder_id AS step2FolderId,
-            TIMESTAMPDIFF(SECOND, s.started_at, s.completed_at) AS durationSeconds
+            TIMESTAMPDIFF(SECOND, s.started_at, COALESCE(s.completed_at, s.capture_ended_at)) AS durationSeconds
      FROM counselling_sessions s
      LEFT JOIN users u ON u.id = s.counsellor_id
      LEFT JOIN counselling_groups g ON g.id = s.group_id
@@ -239,7 +269,7 @@ export async function getSessionDetail(session, sessionId) {
     members = memberRows;
   }
 
-  const [attendanceRows] = await pool.query(`SELECT lead_id AS leadId, attended FROM counselling_session_attendance WHERE session_id = ?`, [sessionId]);
+  const [attendanceRows] = await pool.query(`SELECT lead_id AS leadId, attended, stage_moved_at AS stageMovedAt FROM counselling_session_attendance WHERE session_id = ?`, [sessionId]);
 
   const media = await listSessionMedia(session, sessionId);
   const resourcesUsed = await listResourcesUsed(session, "counselling", sessionId);

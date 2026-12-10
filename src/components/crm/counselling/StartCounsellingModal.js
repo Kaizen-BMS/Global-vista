@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
 import { THEMES } from "@/components/crm/counselling/CreateGroupModal";
 
 /**
@@ -35,9 +36,10 @@ export default function StartCounsellingModal({ leadIds, onClose }) {
   async function startIndividual() {
     setBusy(true);
     try {
+      const location = await getBrowserLocation();
       const res = await apiFetch("/api/counselling/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionType: "individual", leadId: leadIds[0] }),
+        body: JSON.stringify({ sessionType: "individual", leadId: leadIds[0], locationLat: location?.lat, locationLng: location?.lng }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to start the session.");

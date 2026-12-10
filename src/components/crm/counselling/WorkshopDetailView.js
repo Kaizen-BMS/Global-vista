@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, Save, Trash2, X, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Play, Pause, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import { useBreadcrumbLabel } from "@/lib/helpers/breadcrumbLabel";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
 import ResourceSelectionPanel from "@/components/crm/counselling/ResourceSelectionPanel";
 
@@ -43,6 +44,7 @@ function DeleteWorkshopModal({ workshopSession, onClose, onDeleted }) {
 export default function WorkshopDetailView({ workshopSession: initialWorkshopSession, initialRoster, initialMedia = [], initialResourcesUsed = [] }) {
   const router = useRouter();
   const [workshopSession, setWorkshopSession] = useState(initialWorkshopSession);
+  useBreadcrumbLabel(workshopSession.title);
   const [roster, setRoster] = useState(initialRoster);
   const [saving, setSaving] = useState(false);
   const [completing, setCompleting] = useState(false);

@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import { Play, Loader2, CheckCircle2, Clock } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
+import { useBreadcrumbLabel } from "@/lib/helpers/breadcrumbLabel";
 
 export default function IndividualLeadView({ lead, initialSessions }) {
   const router = useRouter();
+  useBreadcrumbLabel(lead.name);
   const [sessions] = useState(initialSessions);
   const [starting, setStarting] = useState(false);
 

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
 import { PLATFORM_NAV_ITEMS, ALL_NAV_ITEMS } from "@/lib/constants/navItems";
 import { getCrmTerms } from "@/lib/helpers/crmTerms";
+import { useRegisteredBreadcrumbLabel } from "@/lib/helpers/breadcrumbLabel";
 
 // Static grouping segments that only exist to host a dynamic [id] one
 // level below them (/workspace/counselling/groups/[groupId], .../individual/
@@ -22,6 +23,7 @@ function humanize(segment) {
 
 export default function Breadcrumbs({ scope, isChildCompany = false }) {
   const pathname = usePathname();
+  const registeredLabel = useRegisteredBreadcrumbLabel(pathname);
   const navItems = scope === "platform" ? PLATFORM_NAV_ITEMS : ALL_NAV_ITEMS;
   const rootHref = scope === "platform" ? "/platform" : "/workspace/dashboard";
   const terms = getCrmTerms(isChildCompany);
@@ -44,7 +46,9 @@ export default function Breadcrumbs({ scope, isChildCompany = false }) {
     const isLast = i === segments.length - 1;
     // Breadcrumbs reads ALL_NAV_ITEMS directly (not getVisibleNavItems),
     // so the Lead→Student relabel needs its own override here too.
-    const label = known?.href === "/workspace/lead-management" ? terms.plural : known?.label || humanize(seg);
+    const label = known?.href === "/workspace/lead-management" ? terms.plural
+      : (isLast && registeredLabel) ? registeredLabel
+      : known?.label || humanize(seg);
     const linkable = !!known || (i === 1 && firstSegmentIsKnownList && !STATIC_GROUPING_SEGMENTS.has(seg));
     return { href: acc, label, isLast, linkable };
   });

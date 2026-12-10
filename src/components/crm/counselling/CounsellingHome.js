@@ -2,7 +2,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon } from "lucide-react";
+import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Trash2, ChevronDown, ChevronRight, CheckCircle2, Clock3 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
 import IntroductoryWorkshopTab from "@/components/crm/counselling/IntroductoryWorkshopTab";
@@ -15,6 +15,7 @@ function SessionMediaBrowser({ schools }) {
   const [selectedSchools, setSelectedSchools] = useState([]);
   const [items, setItems] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -30,6 +31,18 @@ function SessionMediaBrowser({ schools }) {
 
   function toggleSchool(id) {
     setSelectedSchools((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  }
+
+  async function deleteItem(id) {
+    if (!window.confirm("Delete this captured photo/video for every student it covers? This can't be undone.")) return;
+    setDeletingId(id);
+    try {
+      const res = await apiFetch(`/api/counselling/media/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to delete.");
+      setItems((prev) => prev.filter((m) => m.id !== id));
+      toast.success("Deleted.");
+    } catch (err) { toast.error(err.message); } finally { setDeletingId(null); }
   }
 
   return (
@@ -64,6 +77,10 @@ function SessionMediaBrowser({ schools }) {
               <a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
                 <LinkIcon className="h-3 w-3" /> Open
               </a>
+              <button type="button" onClick={() => deleteItem(m.id)} disabled={deletingId === m.id}
+                className="text-muted-foreground hover:text-red-400 cursor-pointer disabled:opacity-60" aria-label="Delete">
+                {deletingId === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              </button>
             </span>
           </div>
         ))}
@@ -72,9 +89,87 @@ function SessionMediaBrowser({ schools }) {
   );
 }
 
+/** "Admin Side Dashboard" — GVE-only, read-only roll-up: every school's
+ * sessions for one workshop type, grouped and collapsed per school so a
+ * school with 40 sessions doesn't dominate the view by default. */
+function AdminSessionOverview({ workshopType }) {
+  const [items, setItems] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState(() => new Set());
+
+  useEffect(() => {
+    setLoading(true);
+    (async () => {
+      const res = await apiFetch(`/api/counselling/admin-overview?workshopType=${workshopType}`);
+      const data = await res.json().catch(() => ({}));
+      setItems(res.ok ? data.items || [] : []);
+    })().finally(() => setLoading(false));
+  }, [workshopType]);
+
+  function toggleSchool(companyId) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.has(companyId) ? next.delete(companyId) : next.add(companyId);
+      return next;
+    });
+  }
+
+  if (loading || items === null) {
+    return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 text-muted-foreground animate-spin" /></div>;
+  }
+  if (items.length === 0) {
+    return <p className="text-muted-foreground text-sm text-center py-10">No sessions recorded at any school yet.</p>;
+  }
+
+  const bySchool = new Map();
+  for (const r of items) {
+    if (!bySchool.has(r.companyId)) bySchool.set(r.companyId, { schoolName: r.schoolName, rows: [] });
+    bySchool.get(r.companyId).rows.push(r);
+  }
+
+  return (
+    <div className="space-y-2">
+      {[...bySchool.entries()].map(([companyId, group]) => {
+        const isOpen = expanded.has(companyId);
+        const completedCount = group.rows.filter((r) => r.completedAt).length;
+        return (
+          <div key={companyId} className="bg-card border border-border rounded-xl overflow-hidden">
+            <button type="button" onClick={() => toggleSchool(companyId)}
+              className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer hover:bg-muted/40 transition">
+              <span className="flex items-center gap-2 text-foreground text-sm font-medium">
+                {isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+                {group.schoolName}
+              </span>
+              <span className="text-muted-foreground text-xs shrink-0">{group.rows.length} session(s) · {completedCount} completed</span>
+            </button>
+            {isOpen && (
+              <div className="divide-y divide-border border-t border-border">
+                {group.rows.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between gap-3 px-4 py-2 text-xs">
+                    <span className="text-foreground truncate">{r.subjectLabel || "—"}</span>
+                    <span className="flex items-center gap-3 text-muted-foreground shrink-0">
+                      <span>{r.presentCount}/{r.totalCount} present</span>
+                      <span>{new Date(r.startedAt).toLocaleString()}</span>
+                      <span>{r.durationMinutes != null ? `${r.durationMinutes} min` : "—"}</span>
+                      <span className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-medium ${r.completedAt ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"}`}>
+                        {r.completedAt ? <CheckCircle2 className="h-3 w-3" /> : <Clock3 className="h-3 w-3" />} {r.completedAt ? "Complete" : "Exit"}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stages = [], stats = null, schools = [] }) {
   const router = useRouter();
   const [ownerTab, setOwnerTab] = useState("groups");
+  const [adminWorkshopType, setAdminWorkshopType] = useState("introductory");
   const [tab, setTab] = useState("groups");
   const [groups, setGroups] = useState(initialGroups);
   const [showCreate, setShowCreate] = useState(false);
@@ -129,7 +224,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
         )}
 
         <div className="flex items-center gap-1 border-b border-border">
-          {[{ k: "groups", label: "Micro Groups" }, { k: "media", label: "Session Media" }].map((t) => (
+          {[{ k: "groups", label: "Micro Groups" }, { k: "media", label: "Session Media" }, { k: "admin", label: "Admin Dashboard" }].map((t) => (
             <button key={t.k} type="button" onClick={() => setOwnerTab(t.k)}
               className={`px-4 py-2.5 text-sm font-medium cursor-pointer border-b-2 transition ${ownerTab === t.k ? "border-indigo-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
               {t.label}
@@ -139,6 +234,18 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
 
         {ownerTab === "media" ? (
           <SessionMediaBrowser schools={schools} />
+        ) : ownerTab === "admin" ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5">
+              {[{ k: "introductory", label: "Introductory Workshop" }, { k: "micro_group", label: "Micro-Group Workshop" }].map((t) => (
+                <button key={t.k} type="button" onClick={() => setAdminWorkshopType(t.k)}
+                  className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${adminWorkshopType === t.k ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <AdminSessionOverview workshopType={adminWorkshopType} />
+          </div>
         ) : (
           <div className="bg-card border border-border rounded-xl divide-y divide-border">
             {groups.length === 0 ? (

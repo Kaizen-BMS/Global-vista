@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock, Trash2, FileCheck2 } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
+import { useBreadcrumbLabel } from "@/lib/helpers/breadcrumbLabel";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
 import ResourceSelectionPanel from "@/components/crm/counselling/ResourceSelectionPanel";
 import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
@@ -44,7 +45,7 @@ function StepPanel({ stepNumber, title, workshopType, accessType, resourceFileId
         </select>
       )}
       <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={disabled} rows={3}
-        placeholder={hasResource ? "Notes…" : "The three careers selected in this session…"}
+        placeholder={hasResource ? "Notes…" : "Any notes from this session…"}
         className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm disabled:opacity-60" />
       {!disabled && (
         <div className="flex justify-end">
@@ -151,10 +152,12 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, onAttendance
   );
 }
 
-/** Career choices + "Move to Next Stage" come LAST in the flow now, after
- * attendance, resources and capture — the counsellor only locks in the
- * student's direction once the whole session has actually happened. */
-function FinalStagePanel({ attendees, sessionType }) {
+/** Micro-Group: only reachable once the session has been Exited (the live
+ * capture phase is over) — the counsellor fills each present student's 3
+ * career choices and moves them to their next pipeline stage here, which
+ * is what unlocks "Complete Session". Individual: unchanged, single
+ * "Move to Next Stage" per attendee, no career-choice requirement. */
+function FinalStagePanel({ attendees, attendance, sessionId, sessionType, stageMoved, onStageMoved, disabled }) {
   const requireCareerChoices = sessionType === "micro_group";
   const [choices, setChoices] = useState(() => {
     const map = {};
@@ -196,41 +199,55 @@ function FinalStagePanel({ attendees, sessionType }) {
     try {
       if (requireCareerChoices) await putCareerChoices(leadId);
       const url = requireCareerChoices ? `/api/counselling/leads/${leadId}/advance-stage` : `/api/leads/${leadId}/stage-move`;
-      const res = await apiFetch(url, { method: "POST" });
+      const res = await apiFetch(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: requireCareerChoices ? JSON.stringify({ sessionId }) : undefined,
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to move to the next stage.");
       toast.success("Moved to the next stage.");
+      onStageMoved?.(leadId);
     } catch (err) { toast.error(err.message); } finally { setMovingLeadId(null); }
   }
 
   return (
     <div className="bg-card border border-border rounded-xl divide-y divide-border">
-      {attendees.map((a) => (
-        <div key={a.id} className="px-4 py-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span className="text-foreground">{a.name}</span>
-            <button type="button" onClick={() => moveToNextStage(a.id)} disabled={movingLeadId === a.id || (requireCareerChoices && !choicesFilled(a.id))}
-              title={requireCareerChoices && !choicesFilled(a.id) ? "Fill in all three career choices first" : undefined}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-40">
-              {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
-            </button>
-          </div>
-          {requireCareerChoices && (
-            <div className="flex items-center gap-2">
-              <input value={choices[a.id]?.c1 || ""} onChange={(e) => setChoice(a.id, "c1", e.target.value)} placeholder="Career choice 1"
-                className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs" />
-              <input value={choices[a.id]?.c2 || ""} onChange={(e) => setChoice(a.id, "c2", e.target.value)} placeholder="Career choice 2"
-                className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs" />
-              <input value={choices[a.id]?.c3 || ""} onChange={(e) => setChoice(a.id, "c3", e.target.value)} placeholder="Career choice 3"
-                className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs" />
-              <button type="button" onClick={() => saveChoices(a.id)} disabled={savingLeadId === a.id}
-                className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-60 shrink-0">
-                {savingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
-              </button>
+      {attendees.map((a) => {
+        const present = attendance ? attendance[a.id] !== false : true;
+        const moved = !!stageMoved?.[a.id];
+        return (
+          <div key={a.id} className="px-4 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-foreground">{a.name}{!present && <span className="text-muted-foreground text-xs"> · Absent</span>}</span>
+              {moved ? (
+                <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-medium">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Moved to Next Stage
+                </span>
+              ) : (
+                <button type="button" onClick={() => moveToNextStage(a.id)} disabled={disabled || !present || movingLeadId === a.id || (requireCareerChoices && !choicesFilled(a.id))}
+                  title={requireCareerChoices && !choicesFilled(a.id) ? "Fill in all three career choices first" : undefined}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-40">
+                  {movingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightCircle className="h-3.5 w-3.5" />} Move to Next Stage
+                </button>
+              )}
             </div>
-          )}
-        </div>
-      ))}
+            {requireCareerChoices && !moved && (
+              <div className="flex items-center gap-2">
+                <input value={choices[a.id]?.c1 || ""} onChange={(e) => setChoice(a.id, "c1", e.target.value)} placeholder="Career choice 1" disabled={disabled}
+                  className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs disabled:opacity-60" />
+                <input value={choices[a.id]?.c2 || ""} onChange={(e) => setChoice(a.id, "c2", e.target.value)} placeholder="Career choice 2" disabled={disabled}
+                  className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs disabled:opacity-60" />
+                <input value={choices[a.id]?.c3 || ""} onChange={(e) => setChoice(a.id, "c3", e.target.value)} placeholder="Career choice 3" disabled={disabled}
+                  className="flex-1 px-2 py-1 rounded-lg bg-muted border border-border text-foreground text-xs disabled:opacity-60" />
+                <button type="button" onClick={() => saveChoices(a.id)} disabled={disabled || savingLeadId === a.id}
+                  className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-xs font-medium cursor-pointer disabled:opacity-60 shrink-0">
+                  {savingLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -258,6 +275,8 @@ function SessionSummaryPanel({ attendees, attendance, resourcesUsed, media }) {
 
 export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia, initialResourcesUsed }) {
   const [session, setSession] = useState(initialSession);
+  useBreadcrumbLabel(session.session_type === "micro_group" ? session.groupName : session.leadName);
+  const isMicroGroup = session.session_type === "micro_group";
   // Stable across renders — SessionRunner re-renders every second (the
   // duration ticker), and a brand-new array/function identity on every
   // tick was tearing down and restarting SessionCapture's whole effect
@@ -273,13 +292,28 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
     for (const row of initialAttendance || []) map[row.leadId] = !!row.attended;
     return map;
   });
+  const [stageMoved, setStageMoved] = useState(() => {
+    const map = {};
+    for (const row of initialAttendance || []) map[row.leadId] = !!row.stageMovedAt;
+    return map;
+  });
   const [savingStep, setSavingStep] = useState(null);
   const [completing, setCompleting] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const [paused, setPaused] = useState(false);
   const [pausedMs, setPausedMs] = useState(0);
   const [pauseStartedAt, setPauseStartedAt] = useState(null);
   const [now, setNow] = useState(() => Date.now());
-  const active = session.status === "in_progress";
+  // For Micro-Group, "active"/live capture ends at Exit (capture_ended_at),
+  // not at full completion — the counsellor still comes back afterwards to
+  // fill career choices and move stages before Complete unlocks. Individual
+  // sessions don't have this in-between phase, so this is identical to the
+  // old `status === "in_progress"` check for them.
+  const active = session.status === "in_progress" && (!isMicroGroup || !session.capture_ended_at);
+  const reviewPhase = isMicroGroup && session.status === "in_progress" && !!session.capture_ended_at;
+  const sessionDone = session.status === "completed";
+  const presentAttendeeIds = attendees.filter((a) => attendance[a.id]).map((a) => a.id);
+  const allMoved = presentAttendeeIds.every((id) => stageMoved[id]);
 
   useEffect(() => {
     if (!active) return;
@@ -353,6 +387,17 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
     } catch (err) { toast.error(err.message); } finally { setCompleting(false); }
   }
 
+  async function exitCapture() {
+    setExiting(true);
+    try {
+      const res = await apiFetch(`/api/counselling/sessions/${session.id}/exit`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to exit session.");
+      setSession((s) => ({ ...s, capture_ended_at: new Date().toISOString() }));
+      toast.success("Session exited — come back anytime to finish career choices and complete it.");
+    } catch (err) { toast.error(err.message); } finally { setExiting(false); }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
@@ -384,7 +429,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
       <ResourceSelectionPanel sessionId={session.id} workshopType={session.session_type} resourcesUsed={resourcesUsed} onUsed={setResourcesUsed}
         recordUrl={`/api/counselling/sessions/${session.id}/resources`} disabled={!active} />
 
-      <StepPanel stepNumber={3} title="Three Selected Careers" notes={session.step3_notes} onSave={saveStep3} saving={savingStep === 3} disabled={!active} hasResource={false} />
+      <StepPanel stepNumber={3} title="Notes" notes={session.step3_notes} onSave={saveStep3} saving={savingStep === 3} disabled={!active} hasResource={false} />
 
       {media.length > 0 && (
         <div>
@@ -416,14 +461,38 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
         <AiComparisonPanel sessionId={session.id} leadName={session.leadName} initialComparisonJson={session.ai_comparison_json} initialShareToken={session.ai_share_token} />
       )}
 
-      <div>
-        <p className="text-foreground font-medium text-sm mb-2">Career Choices & Stage</p>
-        <FinalStagePanel attendees={attendees} sessionType={session.session_type} />
-      </div>
+      {(!isMicroGroup || reviewPhase || sessionDone) && (
+        <div>
+          <p className="text-foreground font-medium text-sm mb-2">Career Choices & Next Stage</p>
+          <FinalStagePanel attendees={attendees} attendance={attendance} sessionId={session.id} sessionType={session.session_type}
+            stageMoved={stageMoved} onStageMoved={(leadId) => setStageMoved((m) => ({ ...m, [leadId]: true }))} disabled={sessionDone} />
+        </div>
+      )}
 
-      {active && (
+      {active && !isMicroGroup && (
         <div className="flex justify-end">
           <button type="button" onClick={complete} disabled={completing} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-60 cursor-pointer">
+            {completing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Complete Session
+          </button>
+        </div>
+      )}
+
+      {active && isMicroGroup && (
+        <div className="flex items-center justify-end gap-2">
+          <span className="text-muted-foreground text-xs">This session is not yet completed.</span>
+          <button type="button" onClick={exitCapture} disabled={exiting} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-sm font-medium disabled:opacity-60 cursor-pointer">
+            {exiting ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Exit Session
+          </button>
+        </div>
+      )}
+
+      {reviewPhase && (
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" onClick={() => window.history.back()} className="px-4 py-2 rounded-lg bg-muted hover:bg-muted/70 text-foreground text-sm font-medium cursor-pointer">
+            Exit Session
+          </button>
+          <button type="button" onClick={complete} disabled={completing || !allMoved} title={!allMoved ? "Every present student must be moved to the next stage first" : undefined}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-40 cursor-pointer">
             {completing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Complete Session
           </button>
         </div>
