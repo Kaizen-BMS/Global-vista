@@ -58,7 +58,7 @@ export default function PeekSchoolWatcher({ isPeeking = false }) {
     prevPathRef.current = pathname;
     if (prev === pathname) return;
     if (!isPeeking) return;
-    if (LEAD_DETAIL_RE.test(pathname)) return; // still inside the same lead (e.g. its /edit page) — stay switched
+    if (isPeekPersistPath(pathname)) return; // still inside the same lead (e.g. its /edit page) — stay switched
 
     let returnTo = null;
     try { returnTo = sessionStorage.getItem("gv:peekReturnTo"); sessionStorage.removeItem("gv:peekReturnTo"); } catch { /* ignore */ }
