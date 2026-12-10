@@ -4,6 +4,7 @@ import path from "path";
 import { getSession } from "@/lib/auth";
 import { forbidden, badRequest, withErrorHandling } from "@/lib/helpers/response";
 import { resolveOwningCompanyId } from "@/lib/modules/crm/actions/resources";
+import { aggregatedCompanyIds } from "@/lib/actions/companySwitch";
 
 const STORAGE_ROOT = process.env.LOCAL_STORAGE_PATH || path.join(process.cwd(), ".storage");
 
@@ -57,7 +58,14 @@ export const GET = withErrorHandling(async (request) => {
   // GVE (GVE stocks it once under its own company id; every school only
   // ever reads it) — the signed HMAC token above is the real gate here,
   // this is just recognizing the key as "this session's" for that case.
-  const allowed = keyCategory === "resources" ? keyCompanyId === await resolveOwningCompanyId(session) : keyCompanyId === session.company_id;
+  let allowed = keyCategory === "resources" ? keyCompanyId === await resolveOwningCompanyId(session) : keyCompanyId === session.company_id;
+  // GVE (the parent/owner account) can also pull any of its own schools'
+  // files straight from the combined views (e.g. the Session Media
+  // browser) without having switched/peeked into that school first.
+  if (!allowed && session.can_create_child_companies) {
+    const ids = await aggregatedCompanyIds(session);
+    allowed = ids.includes(keyCompanyId);
+  }
   if (!allowed) return forbidden("This file does not belong to your company.");
 
   const fullPath = path.resolve(STORAGE_ROOT, key);

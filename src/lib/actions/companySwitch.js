@@ -276,7 +276,7 @@ export async function getSchoolsOverview(session) {
  * gated on isSuperAdminAccount — callers are the Dashboard (ungated, same
  * as any other company's own dashboard stats) and the Leads page (already
  * gated on the "leads.view" permission before it ever calls this). */
-async function aggregatedCompanyIds(session) {
+export async function aggregatedCompanyIds(session) {
   if (!session.can_create_child_companies) {
     const e = new Error("Not authorized.");
     e.status = 403;
