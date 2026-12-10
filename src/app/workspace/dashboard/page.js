@@ -38,6 +38,7 @@ import RangeFilter from "@/components/shared/RangeFilter";
 import { CrmKpiGrid, OrgKpiGrid, SubscriptionKpiGrid } from "@/components/workspace/dashboard/KpiGrid";
 import { EmployeePaymentKpiGrid, SuperAdminPaymentKpiGrid, RecentPaymentsTable, CollectionsBreakdown } from "@/components/workspace/dashboard/PaymentWidgets";
 import { WorkspaceCrmChartsSection, WorkspaceOrgChartsSection } from "@/components/workspace/dashboard/DynamicWorkspaceCharts";
+import CounsellingOverviewSection from "@/components/workspace/dashboard/CounsellingOverviewSection";
 import {
   RecentLeadsTable, TeamPerformanceTable, TeamPerformanceByStreamTable, RecentActivityTable,
   UpcomingAnniversariesTable, RecentLoginsTable,
@@ -71,6 +72,7 @@ export default async function DashboardPage({ searchParams }) {
   const fyStartMonth = Number(systemSettings.fiscal_year_start_month) || 4;
   const range = resolveRange(rangeKey, sp?.from, sp?.to, { timeZone: timezone, quarter: sp?.quarter, qyear: sp?.qyear, years: sp?.years, fyStartMonth });
   const canManageDocuments = await can(session, "employee_documents.manage");
+  const canManageCounselling = await can(session, "workshops.manage");
   const isAdmin = isSuperAdmin(session);
   const paymentsEnabled = await isModuleEnabledForCompany(session.company_id, "payments");
 
@@ -180,6 +182,12 @@ export default async function DashboardPage({ searchParams }) {
           ) : recent;
         })()}
       </section>
+
+      {isGveParent && canManageCounselling && (
+        <CollapsibleSection title="Counselling Overview" persistKey="gve-dashboard-counselling">
+          <CounsellingOverviewSection homeCompanyId={session.home_company_id} gveCompanyId={session.company_id} />
+        </CollapsibleSection>
+      )}
 
       {isAdmin && subscriptionDetails?.hasSubscription && (() => {
         const subscriptionBlock = (
