@@ -96,6 +96,11 @@ export default async function LeadManagementPage({ searchParams }) {
   // ProfileCompletionBar on the single-lead page.
   if (isChildCompany || isAggregated) await attachProfileCompletion(session, result.leads);
   const stageCounts = Object.fromEntries(stageCountRows.map((r) => [r.stage, r.count]));
+  // stageCountRows is grouped with no `stage` filter, so summing it gives
+  // the true unconditional total — unlike result.total, which reflects
+  // whatever stage tab is currently selected (sp?.stage) and would make
+  // "All Students" collapse to the active tab's own count.
+  const allStudentsTotal = stageCountRows.reduce((sum, r) => sum + Number(r.count), 0);
   // LeadFilters' Source/Service <option>s read {id, name} — for the
   // aggregated case the "id" submitted back as ?sourceId=/&serviceId= is
   // really the NAME (see sourceName/serviceName above), so the dropdown
@@ -135,7 +140,7 @@ export default async function LeadManagementPage({ searchParams }) {
         </div>
       </div>
 
-      {isChildCompany && <StageTabs stages={stages} counts={stageCounts} total={result.total} />}
+      {isChildCompany && <StageTabs stages={stages} counts={stageCounts} total={allStudentsTotal} />}
       <LeadFilters
         allowImportExport={canImportExport} isChildCompany={isChildCompany}
         aggregated={isAggregated} schools={result.schools || []}
