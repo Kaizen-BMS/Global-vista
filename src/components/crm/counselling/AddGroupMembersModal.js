@@ -8,7 +8,7 @@ const MAX_GROUP_SIZE = 20;
 
 // Same theme-filtered picker as CreateGroupModal, minus the theme choice
 // itself (fixed to the group's own) and minus anyone already a member.
-export default function AddGroupMembersModal({ groupId, theme, existingLeadIds, remainingSlots, onClose, onAdded }) {
+export default function AddGroupMembersModal({ groupId, theme, stageName, existingLeadIds, remainingSlots, onClose, onAdded }) {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState([]);
@@ -36,12 +36,12 @@ export default function AddGroupMembersModal({ groupId, theme, existingLeadIds, 
   const loadCandidates = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch(`/api/counselling/candidates?theme=${theme}`);
+      const res = await apiFetch(`/api/counselling/candidates?theme=${theme}&stageName=${encodeURIComponent(stageName)}`);
       const data = await res.json().catch(() => ({}));
       const all = res.ok ? data.students || [] : [];
       setStudents(all.filter((s) => !existingLeadIds.includes(s.id)));
     } finally { setLoading(false); }
-  }, [theme, existingLeadIds]);
+  }, [theme, stageName, existingLeadIds]);
 
   useEffect(() => { loadCandidates(); }, [loadCandidates]);
 

@@ -14,8 +14,10 @@ const MAX_GROUP_SIZE = 20;
 
 // "Just like WhatsApp Group creation": theme first, then a capped
 // multi-select of students — the group's name is entirely computed
-// server-side, never typed here.
-export default function CreateGroupModal({ onClose, onCreated }) {
+// server-side, never typed here. `stageName` fixes which round (Micro
+// Group Workshop or Group Workshop 2) this modal creates for — the
+// caller picks it based on which tab opened the modal, not the user.
+export default function CreateGroupModal({ stageName, title, onClose, onCreated }) {
   const [theme, setTheme] = useState("");
   const [students, setStudents] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
@@ -45,11 +47,11 @@ export default function CreateGroupModal({ onClose, onCreated }) {
     setLoadingStudents(true);
     setSelected([]);
     try {
-      const res = await apiFetch(`/api/counselling/candidates?theme=${t}`);
+      const res = await apiFetch(`/api/counselling/candidates?theme=${t}&stageName=${encodeURIComponent(stageName)}`);
       const data = await res.json().catch(() => ({}));
       setStudents(res.ok ? data.students || [] : []);
     } finally { setLoadingStudents(false); }
-  }, []);
+  }, [stageName]);
 
   useEffect(() => { if (theme) loadCandidates(theme); }, [theme, loadCandidates]);
 
@@ -63,7 +65,7 @@ export default function CreateGroupModal({ onClose, onCreated }) {
     try {
       const res = await apiFetch("/api/counselling/groups", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ theme, leadIds: selected }),
+        body: JSON.stringify({ theme, stageName, leadIds: selected }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to create group.");
@@ -77,7 +79,7 @@ export default function CreateGroupModal({ onClose, onCreated }) {
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-md bg-background border border-border rounded-xl shadow-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
         <div className="flex items-center justify-between">
-          <p className="text-foreground font-medium">New Micro Group Workshop</p>
+          <p className="text-foreground font-medium">{title || `New ${stageName}`}</p>
           <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="h-4 w-4" /></button>
         </div>
 

@@ -137,6 +137,7 @@ export default function GroupDetailView({ group, members: initialMembers, initia
         <AddGroupMembersModal
           groupId={group.id}
           theme={group.theme}
+          stageName={group.stage_name}
           existingLeadIds={members.map((m) => m.leadId)}
           remainingSlots={MAX_GROUP_SIZE - members.length}
           onClose={() => setShowAddMembers(false)}

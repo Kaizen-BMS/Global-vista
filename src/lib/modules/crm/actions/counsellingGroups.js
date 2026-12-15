@@ -4,6 +4,10 @@ import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { MICRO_GROUP_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
 
+function assertValidGroupStage(stageName) {
+  if (!MICRO_GROUP_STAGES.includes(stageName)) { const e = new Error("Invalid stage."); e.status = 400; throw e; }
+}
+
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
 const MAX_GROUP_SIZE = 20;
 
@@ -15,9 +19,16 @@ const MAX_GROUP_SIZE = 20;
  * example exactly ("Medical Micro Group Workshop - 2 (Count of 11th=?,
  * 12th=?)") — re-deriving it later from current membership would make
  * the stored name silently drift from what was actually created.
+ *
+ * `stageName` is which of the two group-workshop rounds this group is
+ * for (see COUNSELLING_STAGES) — the sequence number and display name
+ * are scoped per (theme, stageName), so "Medical Micro Group Workshop"
+ * and "Medical Group Workshop 2" each have their own independent 1, 2,
+ * 3... numbering.
  */
-export async function createCounsellingGroup(session, { theme, leadIds }, actorId) {
+export async function createCounsellingGroup(session, { theme, stageName, leadIds }, actorId) {
   if (!THEME_LABEL[theme]) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
+  assertValidGroupStage(stageName);
   const ids = [...new Set((leadIds || []).map(Number).filter(Boolean))];
   if (ids.length === 0) { const e = new Error("Select at least one student."); e.status = 400; throw e; }
   if (ids.length > MAX_GROUP_SIZE) { const e = new Error(`A Micro Group can have at most ${MAX_GROUP_SIZE} students.`); e.status = 400; throw e; }
@@ -41,15 +52,15 @@ export async function createCounsellingGroup(session, { theme, leadIds }, actorI
   try {
     await conn.beginTransaction();
     const [[{ existing }]] = await conn.query(
-      `SELECT COUNT(*) AS existing FROM counselling_groups WHERE company_id = ? AND theme = ? AND is_deleted = 0`,
-      [session.company_id, theme]
+      `SELECT COUNT(*) AS existing FROM counselling_groups WHERE company_id = ? AND theme = ? AND stage_name = ? AND is_deleted = 0`,
+      [session.company_id, theme, stageName]
     );
     const sequenceNumber = existing + 1;
-    const displayName = `${THEME_LABEL[theme]} Micro Group Workshop - ${sequenceNumber} (Count of 11th=${count11}, 12th=${count12})`;
+    const displayName = `${THEME_LABEL[theme]} ${stageName} - ${sequenceNumber} (Count of 11th=${count11}, 12th=${count12})`;
 
     const [result] = await conn.query(
-      `INSERT INTO counselling_groups (company_id, theme, sequence_number, display_name, created_by) VALUES (?,?,?,?,?)`,
-      [session.company_id, theme, sequenceNumber, displayName, actorId]
+      `INSERT INTO counselling_groups (company_id, theme, stage_name, sequence_number, display_name, created_by) VALUES (?,?,?,?,?,?)`,
+      [session.company_id, theme, stageName, sequenceNumber, displayName, actorId]
     );
     const groupId = result.insertId;
     for (const leadId of ids) {
@@ -62,13 +73,16 @@ export async function createCounsellingGroup(session, { theme, leadIds }, actorI
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 }
 
-export async function listCounsellingGroups(session) {
+export async function listCounsellingGroups(session, stageName) {
+  const params = [session.company_id];
+  let stageFilter = "";
+  if (stageName) { stageFilter = "AND g.stage_name = ?"; params.push(stageName); }
   const [rows] = await pool.query(
-    `SELECT g.id, g.theme, g.sequence_number, g.display_name, g.created_at,
+    `SELECT g.id, g.theme, g.stage_name AS stageName, g.sequence_number, g.display_name, g.created_at,
             (SELECT COUNT(*) FROM counselling_group_members m WHERE m.group_id = g.id) AS memberCount,
             (SELECT COUNT(*) FROM counselling_sessions s WHERE s.group_id = g.id AND s.status = 'completed') AS completedSessions
-     FROM counselling_groups g WHERE g.company_id = ? AND g.is_deleted = 0 ORDER BY g.created_at DESC`,
-    [session.company_id]
+     FROM counselling_groups g WHERE g.company_id = ? ${stageFilter} AND g.is_deleted = 0 ORDER BY g.created_at DESC`,
+    params
   );
   return rows;
 }
@@ -142,14 +156,18 @@ export async function deleteCounsellingGroup(session, groupId, actorId) {
  *
  * Students and Counselling are no longer independent of each other here:
  * a student only shows up once their own pipeline Stage (the same Stage
- * the Students list shows) is actually "Micro Group Workshop" or "Group
- * Workshop 2" — the two rounds of group workshop a student passes
- * through between Introductory and 1 to 1 Counselling (see
- * COUNSELLING_STAGES). Someone still on "Introductory", or already
- * advanced to "1 to 1 Counselling", can't be picked here at all. */
-export async function listCandidateStudentsForTheme(session, theme) {
+ * the Students list shows) actually matches the round being created for
+ * — "Micro Group Workshop" or "Group Workshop 2", the two rounds a
+ * student passes through between Introductory and 1 to 1 Counselling
+ * (see COUNSELLING_STAGES). Someone still on "Introductory", on the
+ * OTHER round, or already advanced to "1 to 1 Counselling", can't be
+ * picked here at all — this is what makes "Group Workshop 2 only after
+ * Micro Group Workshop" automatic rather than something the counsellor
+ * has to remember. */
+export async function listCandidateStudentsForTheme(session, theme, stageName) {
   const streamValue = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" }[theme];
   if (!streamValue) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
+  assertValidGroupStage(stageName);
   const [rows] = await pool.query(
     `SELECT l.id, l.name,
             (SELECT lcfv.value FROM lead_custom_field_values lcfv JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id
@@ -157,16 +175,16 @@ export async function listCandidateStudentsForTheme(session, theme) {
      FROM leads l
      JOIN lead_custom_field_values lcfv ON lcfv.lead_id = l.id
      JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id AND lcf.field_key = 'stream' AND lcf.company_id = ?
-     WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ? AND l.stage IN (?)
+     WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ? AND l.stage = ?
        AND EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id AND wa.student_attended = 1)
        AND NOT EXISTS (
          SELECT 1 FROM counselling_group_members cgm
-         JOIN counselling_groups cg ON cg.id = cgm.group_id AND cg.is_deleted = 0
+         JOIN counselling_groups cg ON cg.id = cgm.group_id AND cg.is_deleted = 0 AND cg.stage_name = ?
          WHERE cgm.lead_id = l.id
            AND NOT EXISTS (SELECT 1 FROM counselling_sessions cs WHERE cs.group_id = cg.id AND cs.status = 'completed')
        )
      ORDER BY l.name ASC`,
-    [session.company_id, session.company_id, session.company_id, streamValue, MICRO_GROUP_STAGES]
+    [session.company_id, session.company_id, session.company_id, streamValue, stageName, stageName]
   );
   return rows;
 }

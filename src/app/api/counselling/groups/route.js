@@ -4,10 +4,11 @@ import { ok, created, forbidden, badRequest, withErrorHandling } from "@/lib/hel
 import { listCounsellingGroups, createCounsellingGroup } from "@/lib/modules/crm/actions/counsellingGroups";
 import { withCsrf } from "@/lib/helpers/withCsrf";
 
-export const GET = withErrorHandling(async () => {
+export const GET = withErrorHandling(async (request) => {
   const session = await getSession();
   if (!(await can(session, "workshops.manage"))) return forbidden();
-  return ok({ groups: await listCounsellingGroups(session) });
+  const stageName = new URL(request.url).searchParams.get("stageName") || undefined;
+  return ok({ groups: await listCounsellingGroups(session, stageName) });
 });
 
 export const POST = withCsrf(withErrorHandling(async (request) => {
@@ -15,6 +16,7 @@ export const POST = withCsrf(withErrorHandling(async (request) => {
   if (!(await can(session, "workshops.manage"))) return forbidden();
   const body = await request.json();
   if (!body.theme) return badRequest("theme is required.");
-  const result = await createCounsellingGroup(session, { theme: body.theme, leadIds: body.leadIds }, session.id);
+  if (!body.stageName) return badRequest("stageName is required.");
+  const result = await createCounsellingGroup(session, { theme: body.theme, stageName: body.stageName, leadIds: body.leadIds }, session.id);
   return created(result);
 }));

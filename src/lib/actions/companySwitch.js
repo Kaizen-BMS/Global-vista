@@ -1030,7 +1030,7 @@ export async function getAggregatedProjectMilestoneProgress(session) {
 export async function getAggregatedCounsellingGroups(session) {
   const ids = await aggregatedCompanyIds(session);
   const [rows] = await pool.query(
-    `SELECT g.id, g.company_id AS companyId, co.name AS schoolName, g.theme, g.sequence_number, g.display_name, g.created_at,
+    `SELECT g.id, g.company_id AS companyId, co.name AS schoolName, g.theme, g.stage_name AS stageName, g.sequence_number, g.display_name, g.created_at,
             (SELECT COUNT(*) FROM counselling_group_members m WHERE m.group_id = g.id) AS memberCount,
             (SELECT COUNT(*) FROM counselling_sessions s WHERE s.group_id = g.id AND s.status = 'completed') AS completedSessions
      FROM counselling_groups g LEFT JOIN companies co ON co.id = g.company_id

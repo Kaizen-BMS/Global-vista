@@ -8,7 +8,9 @@ import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
 import IntroductoryWorkshopTab from "@/components/crm/counselling/IntroductoryWorkshopTab";
 import AdminSessionOverview from "@/components/crm/counselling/AdminSessionOverview";
 import { openPathAcrossCompanies } from "@/lib/helpers/peekLead";
+import { MICRO_GROUP_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
 
+const [MICRO_GROUP_STAGE, GROUP_WORKSHOP_2_STAGE] = MICRO_GROUP_STAGES;
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
 const SESSION_TYPE_LABEL = { micro_group: "Micro-Group", individual: "Individual", introductory: "Introductory Workshop" };
 
@@ -93,11 +95,12 @@ function SessionMediaBrowser({ schools }) {
 export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stats = null, schools = [] }) {
   const router = useRouter();
   const [ownerTab, setOwnerTab] = useState("groups");
+  const [ownerGroupStage, setOwnerGroupStage] = useState(MICRO_GROUP_STAGE);
   const [mediaWorkshopType, setMediaWorkshopType] = useState("introductory");
   const [expandedSchools, setExpandedSchools] = useState(() => new Set());
   const [tab, setTab] = useState("groups");
   const [groups, setGroups] = useState(initialGroups);
-  const [showCreate, setShowCreate] = useState(false);
+  const [createStageName, setCreateStageName] = useState(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
@@ -150,14 +153,14 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
               <p className="text-foreground text-2xl font-semibold">{stats.totalStudents}</p>
             </div>
             <div className="bg-card border border-border rounded-xl p-4">
-              <p className="text-muted-foreground text-xs mb-1">Micro Groups</p>
+              <p className="text-muted-foreground text-xs mb-1">Group Workshops</p>
               <p className="text-foreground text-2xl font-semibold">{stats.totalGroups}</p>
             </div>
           </div>
         )}
 
         <div className="flex items-center gap-1 border-b border-border">
-          {[{ k: "groups", label: "Micro Groups" }, { k: "media", label: "Session Media" }].map((t) => (
+          {[{ k: "groups", label: "Group Workshops" }, { k: "media", label: "Session Media" }].map((t) => (
             <button key={t.k} type="button" onClick={() => setOwnerTab(t.k)}
               className={`px-4 py-2.5 text-sm font-medium cursor-pointer border-b-2 transition ${ownerTab === t.k ? "border-indigo-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
               {t.label}
@@ -184,14 +187,25 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
             </div>
           </div>
         ) : (() => {
+          const roundGroups = groups.filter((g) => (g.stageName || MICRO_GROUP_STAGE) === ownerGroupStage);
           const bySchool = new Map();
-          for (const g of groups) {
+          for (const g of roundGroups) {
             if (!bySchool.has(g.companyId)) bySchool.set(g.companyId, { schoolName: g.schoolName, rows: [] });
             bySchool.get(g.companyId).rows.push(g);
           }
-          return groups.length === 0 ? (
-            <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups created at any school yet.</p>
-          ) : (
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center gap-1.5">
+                {[MICRO_GROUP_STAGE, GROUP_WORKSHOP_2_STAGE].map((s) => (
+                  <button key={s} type="button" onClick={() => setOwnerGroupStage(s)}
+                    className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${ownerGroupStage === s ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+              {roundGroups.length === 0 ? (
+                <p className="text-muted-foreground text-sm text-center py-10">No "{ownerGroupStage}" groups created at any school yet.</p>
+              ) : (
             <div className="space-y-2">
               {[...bySchool.entries()].map(([companyId, group]) => {
                 const isOpen = expandedSchools.has(companyId);
@@ -225,16 +239,25 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
                 );
               })}
             </div>
+              )}
+            </div>
           );
         })()}
       </div>
     );
   }
 
+  // Group Workshop 2 reuses every Micro-Group Workshop feature as-is —
+  // creation, candidate picking, session running, camera capture — it's
+  // just the second round a student passes through, gated to only
+  // happen after Micro Group Workshop (see listCandidateStudentsForTheme).
+  const activeGroupStage = tab === "groups" ? MICRO_GROUP_STAGE : tab === "groupWorkshop2" ? GROUP_WORKSHOP_2_STAGE : null;
+  const activeGroups = activeGroupStage ? groups.filter((g) => (g.stageName || MICRO_GROUP_STAGE) === activeGroupStage) : [];
+
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-1 border-b border-border">
-        {[{ k: "introductory", label: "Introductory Workshop" }, { k: "groups", label: "Micro-Group Workshops" }, { k: "individual", label: "Individual Counselling" }].map((t) => (
+        {[{ k: "introductory", label: "Introductory Workshop" }, { k: "groups", label: "Micro-Group Workshops" }, { k: "groupWorkshop2", label: "Group Workshop 2" }, { k: "individual", label: "Individual Counselling" }].map((t) => (
           <button key={t.k} type="button" onClick={() => setTab(t.k)}
             className={`px-4 py-2.5 text-sm font-medium cursor-pointer border-b-2 transition ${tab === t.k ? "border-indigo-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
             {t.label}
@@ -244,17 +267,17 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
 
       {tab === "introductory" ? (
         <IntroductoryWorkshopTab />
-      ) : tab === "groups" ? (
+      ) : activeGroupStage ? (
         <div className="space-y-4">
           <div className="flex justify-end">
-            <button type="button" onClick={() => setShowCreate(true)} className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium cursor-pointer">
-              <Plus className="h-4 w-4" /> New Micro Group
+            <button type="button" onClick={() => setCreateStageName(activeGroupStage)} className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium cursor-pointer">
+              <Plus className="h-4 w-4" /> New {activeGroupStage}
             </button>
           </div>
           <div className="bg-card border border-border rounded-xl divide-y divide-border">
-            {groups.length === 0 ? (
-              <p className="text-muted-foreground text-sm text-center py-10">No Micro Groups yet. Create one to get started.</p>
-            ) : groups.map((g) => (
+            {activeGroups.length === 0 ? (
+              <p className="text-muted-foreground text-sm text-center py-10">No "{activeGroupStage}" groups yet. Create one to get started.</p>
+            ) : activeGroups.map((g) => (
               <button key={g.id} type="button" onClick={() => router.push(`/workspace/counselling/groups/${g.id}`)}
                 className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition cursor-pointer">
                 <div className="flex items-center gap-3 min-w-0">
@@ -296,8 +319,8 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
         </div>
       )}
 
-      {showCreate && (
-        <CreateGroupModal onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); refreshGroups(); }} />
+      {createStageName && (
+        <CreateGroupModal stageName={createStageName} onClose={() => setCreateStageName(null)} onCreated={() => { setCreateStageName(null); refreshGroups(); }} />
       )}
     </div>
   );

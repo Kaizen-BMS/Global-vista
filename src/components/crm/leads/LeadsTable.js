@@ -650,13 +650,22 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         render: selectFilterPopover("stage", "Stage", (isChildCompany || aggregated ? stages : [...stages, ...LEAD_TERMINAL_STAGES]).map((s) => ({ value: s, label: s })), "All Stages"),
       },
     },
-    ...(canMoveStage ? [{
+    ...(isChildCompany ? [{
       key: "stage_status", label: "Stage Status", width: 190,
       render: (l) => {
         const completed = !!l.stage_completed_at;
         const next = nextStageFor(l.stage);
         const prev = prevStageFor(l.stage);
         const busy = stageBusyId === l.id;
+        // A school's own staff only gets a read-only view — see
+        // assertManualStageMoveAllowed (leadStageProgress.js) for why:
+        // stage only moves by progressing through Counselling, or by
+        // Global Vista while peeking in.
+        if (!canMoveStage) {
+          return completed
+            ? <span className="flex items-center gap-1 text-emerald-400 text-xs"><CheckCircle2 className="h-3 w-3" /> Completed</span>
+            : <span className="text-muted-foreground text-xs">In Progress</span>;
+        }
         const backBtn = prev && (
           <button onClick={(e) => { e.stopPropagation(); setStageNoteAction({ id: l.id, kind: "prev", label: "Move Back" }); }} disabled={busy} title={`Move back to ${prev}`} className="flex items-center justify-center h-6 w-6 rounded-md bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer transition disabled:opacity-60 shrink-0">
             <ArrowLeftCircle className="h-3.5 w-3.5" />
