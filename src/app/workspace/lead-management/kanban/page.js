@@ -38,7 +38,7 @@ export default async function LeadKanbanPage() {
           )}
         </div>
       </div>
-      <KanbanBoard initialLeads={leads} stages={stages} currentUserId={session.id} canClaim={canClaim} canManageAssignment={canManageAssignment} isChildCompany={session.is_child_company} />
+      <KanbanBoard initialLeads={leads} stages={stages} currentUserId={session.id} canClaim={canClaim} canManageAssignment={canManageAssignment} isChildCompany={session.is_child_company} isPeeking={!!session.is_peeking} />
     </div>
   );
 }

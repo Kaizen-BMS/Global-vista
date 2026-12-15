@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Presentation, Plus, Loader2, FolderOpen, X } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { getBrowserLocation } from "@/components/shared/getBrowserLocation";
+import { INTRODUCTORY_STAGE } from "@/lib/modules/crm/constants/counsellingStages";
 
 // Formats a server epoch ms into the string a <input type="datetime-local">
 // expects, using the BROWSER's own timezone offset — the same offset
@@ -15,9 +16,8 @@ function toDatetimeLocalValue(ms) {
   return d.toISOString().slice(0, 16);
 }
 
-function NewWorkshopModal({ stages, onClose, onCreated }) {
+function NewWorkshopModal({ onClose, onCreated }) {
   const [title, setTitle] = useState("");
-  const [stageName, setStageName] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -44,7 +44,7 @@ function NewWorkshopModal({ stages, onClose, onCreated }) {
       const location = await getBrowserLocation();
       const res = await apiFetch("/api/workshops/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), stageName: stageName || null, scheduledAt, notes: notes.trim() || null, locationLat: location?.lat, locationLng: location?.lng }),
+        body: JSON.stringify({ title: title.trim(), stageName: INTRODUCTORY_STAGE, scheduledAt, notes: notes.trim() || null, locationLat: location?.lat, locationLng: location?.lng }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to create workshop.");
@@ -62,10 +62,7 @@ function NewWorkshopModal({ stages, onClose, onCreated }) {
           <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="h-4 w-4" /></button>
         </div>
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Workshop title" className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
-        <select value={stageName} onChange={(e) => setStageName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm cursor-pointer">
-          <option value="">Invite every active student</option>
-          {stages.map((s) => <option key={s} value={s}>Only students on "{s}"</option>)}
-        </select>
+        <p className="text-muted-foreground text-xs">Invites every student currently on the &quot;{INTRODUCTORY_STAGE}&quot; stage.</p>
         <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Notes (optional)" className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm" />
         <div className="flex justify-end gap-2 pt-1">
@@ -79,7 +76,7 @@ function NewWorkshopModal({ stages, onClose, onCreated }) {
   );
 }
 
-export default function IntroductoryWorkshopTab({ stages }) {
+export default function IntroductoryWorkshopTab() {
   const router = useRouter();
   const [sessions, setSessions] = useState(null);
   const [showNew, setShowNew] = useState(false);
@@ -124,7 +121,7 @@ export default function IntroductoryWorkshopTab({ stages }) {
       </div>
 
       {showNew && (
-        <NewWorkshopModal stages={stages} onClose={() => setShowNew(false)} onCreated={(id) => { setShowNew(false); router.push(`/workspace/counselling/workshops/${id}`); }} />
+        <NewWorkshopModal onClose={() => setShowNew(false)} onCreated={(id) => { setShowNew(false); router.push(`/workspace/counselling/workshops/${id}`); }} />
       )}
     </div>
   );

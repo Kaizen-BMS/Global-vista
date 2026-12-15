@@ -8,35 +8,24 @@ import { listResourcesUsed } from "@/lib/modules/crm/actions/resources";
 import { getLeadCustomFieldValues, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
 import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
 import { generateCareerComparison } from "@/lib/ai/careerResearch";
+import { INDIVIDUAL_STAGE } from "@/lib/modules/crm/constants/counsellingStages";
 
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
 const CAREER_CHOICE_KEYS = ["career_choice_1", "career_choice_2", "career_choice_3"];
 
-// Reused by both eligibility checks below — counts how many of the 3
-// career-choice fields actually have a non-empty value for a given lead,
-// scoped to this company's own field rows. Takes the lead id column
-// reference as a string since the two callers alias it differently
-// (m.lead_id vs l.id).
-function careerChoicesFilledCountSql(leadIdExpr) {
-  return `(SELECT COUNT(DISTINCT f.field_key) FROM lead_custom_field_values v
-           JOIN lead_custom_fields f ON f.id = v.custom_field_id
-           WHERE v.lead_id = ${leadIdExpr} AND f.company_id = ? AND f.field_key IN ('career_choice_1','career_choice_2','career_choice_3') AND TRIM(v.value) <> '')`;
-}
-
-/** A student is only eligible for Individual Counselling once they've
- * actually completed a Micro-Group session AND the counsellor has filled
- * in all three of their career choices during it — "jab wo bhar degi
- * tabhi 1-to-1 ke liye eligible hoga." Checked via group membership
- * rather than counselling_sessions.lead_id, since a Micro-Group session's
- * attendee list lives on the group, not the session row. */
+/** A student is only eligible for Individual Counselling once their own
+ * pipeline Stage (the same Stage the Students list shows) has actually
+ * reached "1 to 1 Counselling" — the stage a student only lands on after
+ * passing through both Micro Group Workshop and Group Workshop 2, each
+ * of which already requires their three career choices to be filled in
+ * before advanceGroupMemberStage will move them (see that function).
+ * Students and Counselling share this one stage value now instead of
+ * Counselling keeping its own separate "did they finish a micro_group
+ * session" eligibility record. */
 async function isEligibleForIndividualCounselling(session, leadId) {
   const [[row]] = await pool.query(
-    `SELECT s.id FROM counselling_sessions s
-     JOIN counselling_group_members m ON m.group_id = s.group_id
-     WHERE s.company_id = ? AND s.session_type = 'micro_group' AND s.status = 'completed' AND m.lead_id = ?
-       AND ${careerChoicesFilledCountSql("m.lead_id")} = 3
-     LIMIT 1`,
-    [session.company_id, leadId, session.company_id]
+    `SELECT id FROM leads WHERE id = ? AND company_id = ? AND ${NOT_DELETED} AND stage = ?`,
+    [leadId, session.company_id, INDIVIDUAL_STAGE]
   );
   return !!row;
 }
@@ -44,13 +33,10 @@ async function isEligibleForIndividualCounselling(session, leadId) {
 export async function listEligibleIndividualCandidates(session, query) {
   const like = `%${query}%`;
   const [rows] = await pool.query(
-    `SELECT DISTINCT l.id, l.name, l.phone FROM leads l
-     JOIN counselling_group_members m ON m.lead_id = l.id
-     JOIN counselling_sessions s ON s.group_id = m.group_id AND s.session_type = 'micro_group' AND s.status = 'completed'
-     WHERE l.company_id = ? AND l.${NOT_DELETED} AND (l.name LIKE ? OR l.phone LIKE ?)
-       AND ${careerChoicesFilledCountSql("l.id")} = 3
+    `SELECT l.id, l.name, l.phone FROM leads l
+     WHERE l.company_id = ? AND l.${NOT_DELETED} AND l.stage = ? AND (l.name LIKE ? OR l.phone LIKE ?)
      ORDER BY l.name ASC LIMIT 20`,
-    [session.company_id, like, like, session.company_id]
+    [session.company_id, INDIVIDUAL_STAGE, like, like]
   );
   return rows;
 }
@@ -76,7 +62,7 @@ export async function startSession(session, { sessionType, groupId, leadId, loca
     const [[lead]] = await pool.query(`SELECT id FROM leads WHERE id = ? AND company_id = ? AND ${NOT_DELETED}`, [leadId, session.company_id]);
     if (!lead) { const e = new Error("Student not found."); e.status = 404; throw e; }
     if (!(await isEligibleForIndividualCounselling(session, leadId))) {
-      const e = new Error("This student isn't eligible yet — they must complete a Micro-Group session with all three career choices filled in before Individual Counselling.");
+      const e = new Error(`This student isn't on the "${INDIVIDUAL_STAGE}" stage yet — they must be moved through both rounds of group workshops first before Individual Counselling.`);
       e.status = 400;
       throw e;
     }

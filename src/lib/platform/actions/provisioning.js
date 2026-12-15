@@ -8,6 +8,7 @@ import { createNotification } from "@/lib/actions/notifications";
 import { hasGstinColumn } from "@/lib/db/schemaFlags";
 import { normalizeGstin } from "@/lib/helpers/gstin";
 import { PREDICTED_GRADE_OPTIONS } from "@/lib/modules/crm/constants/academicBands";
+import { COUNSELLING_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
 
 /**
  * =====================================================================
@@ -464,7 +465,7 @@ export async function provisionCompany(input, operatorId) {
     // to compute.
     // -------------------------------------------------------------
     if (parentCompanyId) {
-      const defaultStages = ["Group Workshop 1", "Micro Group Session", "Group Workshop 2", "1 to 1 Session 1"];
+      const defaultStages = COUNSELLING_STAGES;
       for (let i = 0; i < defaultStages.length; i++) {
         await conn.query(
           `INSERT IGNORE INTO lead_pipeline_stages (company_id, name, display_order, created_by, updated_by) VALUES (?,?,?,?,?)`,

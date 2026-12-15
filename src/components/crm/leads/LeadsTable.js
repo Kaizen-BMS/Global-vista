@@ -21,8 +21,14 @@ import StartCounsellingModal from "@/components/crm/counselling/StartCounselling
 import { openLeadAcrossCompanies } from "@/lib/helpers/peekLead";
 import { LEAD_PRIORITIES, LEAD_TERMINAL_STAGES } from "@/lib/modules/crm/constants/leadStages";
 
-export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canClaim, canManageNotes = false, canManageWorkshops = false, currentUserId, assignableUsers = [], sources = [], services = [], tags = [], sortKey = "created_at", sortDir = "DESC", isChildCompany = false, stages = [], customFields = [], aggregated = false, homeCompanyId = null, gveCompanyId = null, totalCount = null }) {
+export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canClaim, canManageNotes = false, canManageWorkshops = false, currentUserId, assignableUsers = [], sources = [], services = [], tags = [], sortKey = "created_at", sortDir = "DESC", isChildCompany = false, isPeeking = false, stages = [], customFields = [], aggregated = false, homeCompanyId = null, gveCompanyId = null, totalCount = null }) {
   const terms = getCrmTerms(isChildCompany);
+  // A school's own staff can no longer move a student's stage by hand —
+  // only Global Vista, while peeking into that school, can. See
+  // assertManualStageMoveAllowed (leadStageProgress.js) for the matching
+  // server-side gate; this just keeps the UI from offering a button that
+  // would 403.
+  const canMoveStage = isChildCompany && isPeeking;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -644,7 +650,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         render: selectFilterPopover("stage", "Stage", (isChildCompany || aggregated ? stages : [...stages, ...LEAD_TERMINAL_STAGES]).map((s) => ({ value: s, label: s })), "All Stages"),
       },
     },
-    ...(isChildCompany ? [{
+    ...(canMoveStage ? [{
       key: "stage_status", label: "Stage Status", width: 190,
       render: (l) => {
         const completed = !!l.stage_completed_at;
@@ -786,7 +792,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
               </button>
             )}
           </>)}
-          {isChildCompany && canBulkUpdate && (<>
+          {canMoveStage && canBulkUpdate && (<>
             <button disabled={bulkBusy} onClick={bulkStageComplete} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 cursor-pointer disabled:opacity-50 transition">
               <CheckCircle2 className="h-3.5 w-3.5" /> Mark Complete
             </button>

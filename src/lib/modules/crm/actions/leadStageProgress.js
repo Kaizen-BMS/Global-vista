@@ -22,6 +22,28 @@ function assertSchoolFeature(session) {
   }
 }
 
+/**
+ * A school's own staff can no longer move a student's stage directly, or
+ * add/restructure its own pipeline stages — stage only advances by
+ * actually running the matching Counselling step (Introductory
+ * attendance, a completed Micro-Group session, etc. — see
+ * COUNSELLING_STAGES), and the 4 stages themselves are fixed. The one
+ * exception is Global Vista itself while peeking into that school
+ * (session.is_peeking), for manual correction. This is checked only at
+ * the MANUAL entry points (the API routes that call it) — never inside
+ * moveToNextStage/moveToPreviousStage/markStageComplete themselves,
+ * since those are also called internally by the Counselling action
+ * modules (e.g. advanceGroupMemberStage, workshopAttendance's
+ * auto-advance) from a real school session that is never peeking.
+ */
+export function assertManualStageMoveAllowed(session) {
+  if (session.is_child_company && !session.is_peeking) {
+    const e = new Error("A student's stage can only be changed by progressing them through Counselling, or by Global Vista directly.");
+    e.status = 403;
+    throw e;
+  }
+}
+
 export async function markStageComplete(session, leadId, actorId) {
   assertSchoolFeature(session);
   await pool.query(
@@ -140,7 +162,10 @@ export async function applyBulkPreviewUpdates(session, rows, actorId) {
       }
       if (row.stage) {
         const [[lead]] = await pool.query(`SELECT stage FROM leads WHERE id = ? AND company_id = ? AND ${NOT_DELETED}`, [row.id, session.company_id]);
-        if (lead && lead.stage !== row.stage) await updateLeadStage(session, row.id, row.stage, actorId);
+        if (lead && lead.stage !== row.stage) {
+          assertManualStageMoveAllowed(session);
+          await updateLeadStage(session, row.id, row.stage, actorId);
+        }
       }
     } catch (err) {
       errors.push({ id: row.id, message: err.message });

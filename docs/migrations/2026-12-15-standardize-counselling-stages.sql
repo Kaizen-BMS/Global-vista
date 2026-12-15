@@ -1,0 +1,22 @@
+-- Standardizes every school's pipeline down to the exact 4 Counselling
+-- stages: Introductory, Micro Group Workshop, Group Workshop 2, 1 to 1
+-- Counselling. Previously each school had 5 stages ("Stage 0" plus 4
+-- generically-named ones) with no real link to the Counselling module's
+-- own workflow. This renames the 4 real stages to match Counselling
+-- exactly, folds "Stage 0" (the default bucket every lead starts in)
+-- into the renamed "Introductory" stage, and removes the now-redundant
+-- "Stage 0" row. Run once per child company (schools 28-33).
+
+-- Example for one company (run per company_id via the companion Node script):
+-- UPDATE lead_pipeline_stages SET name = 'Introductory' WHERE company_id = ? AND name = 'Group Workshop 1';
+-- UPDATE leads SET stage = 'Introductory' WHERE company_id = ? AND stage = 'Group Workshop 1';
+-- UPDATE lead_pipeline_stages SET name = 'Micro Group Workshop' WHERE company_id = ? AND name = 'Micro Group Session';
+-- UPDATE leads SET stage = 'Micro Group Workshop' WHERE company_id = ? AND stage = 'Micro Group Session';
+-- UPDATE lead_pipeline_stages SET name = '1 to 1 Counselling' WHERE company_id = ? AND name = '1 to 1 Session 1';
+-- UPDATE leads SET stage = '1 to 1 Counselling' WHERE company_id = ? AND stage = '1 to 1 Session 1';
+-- UPDATE leads SET stage = 'Introductory', stage_completed_at = NULL WHERE company_id = ? AND stage = 'Stage 0';
+-- UPDATE lead_pipeline_stages SET is_deleted = 1 WHERE company_id = ? AND name = 'Stage 0';
+-- UPDATE lead_pipeline_stages SET display_order = 0 WHERE company_id = ? AND name = 'Introductory';
+-- UPDATE lead_pipeline_stages SET display_order = 1 WHERE company_id = ? AND name = 'Micro Group Workshop';
+-- UPDATE lead_pipeline_stages SET display_order = 2 WHERE company_id = ? AND name = 'Group Workshop 2';
+-- UPDATE lead_pipeline_stages SET display_order = 3 WHERE company_id = ? AND name = '1 to 1 Counselling';

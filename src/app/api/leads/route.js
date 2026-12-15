@@ -4,7 +4,7 @@ import { ok, created, forbidden, badRequest, withErrorHandling } from "@/lib/hel
 import { validate, leadValidators } from "@/lib/helpers/validation";
 import { listLeads, createLead, bulkUpdateStatus, bulkAssign } from "@/lib/modules/crm/actions/leads";
 import { bulkAddLeadNote } from "@/lib/modules/crm/actions/leadNotes";
-import { bulkMarkStageComplete, bulkUncompleteStage, bulkMoveToNextStage, bulkMoveToPreviousStage, applyBulkPreviewUpdates } from "@/lib/modules/crm/actions/leadStageProgress";
+import { bulkMarkStageComplete, bulkUncompleteStage, bulkMoveToNextStage, bulkMoveToPreviousStage, applyBulkPreviewUpdates, assertManualStageMoveAllowed } from "@/lib/modules/crm/actions/leadStageProgress";
 import { bulkSendLeadEmail } from "@/lib/modules/crm/actions/leadBulkEmail";
 import { bulkUpdateStatusAggregated, bulkAddLeadNoteAggregated } from "@/lib/actions/companySwitch";
 import { withCsrf } from "@/lib/helpers/withCsrf";
@@ -51,13 +51,17 @@ export const POST = withCsrf(withErrorHandling(async (request) => {
         : await bulkAddLeadNote(session, body.ids || [], { content: body.content }, session.id);
       return ok(result);
     } else if (body.bulkAction === "stageComplete") {
+      assertManualStageMoveAllowed(session);
       await bulkMarkStageComplete(session, body.ids || [], session.id);
     } else if (body.bulkAction === "stageUncomplete") {
+      assertManualStageMoveAllowed(session);
       await bulkUncompleteStage(session, body.ids || [], session.id);
     } else if (body.bulkAction === "stageMove") {
+      assertManualStageMoveAllowed(session);
       const result = await bulkMoveToNextStage(session, body.ids || [], session.id, body.note || "");
       return ok(result);
     } else if (body.bulkAction === "stageMoveBack") {
+      assertManualStageMoveAllowed(session);
       const result = await bulkMoveToPreviousStage(session, body.ids || [], session.id, body.note || "");
       return ok(result);
     } else if (body.bulkAction === "bulkPreviewUpdate") {

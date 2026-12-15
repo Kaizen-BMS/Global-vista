@@ -2,6 +2,7 @@ import "server-only";
 import { pool } from "@/lib/db";
 import { logActivity } from "@/lib/activityLog";
 import { NOT_DELETED } from "@/lib/helpers/db";
+import { MICRO_GROUP_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
 
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
 const MAX_GROUP_SIZE = 20;
@@ -129,10 +130,23 @@ export async function deleteCounsellingGroup(session, groupId, actorId) {
  * stream students), not a mixed pick from the whole school. Also requires
  * having actually attended an Introductory Workshop first — a student who
  * hasn't been through that step yet shouldn't be pickable for a Micro
- * Group session at all. Also excludes anyone already sitting in another
- * (non-deleted) Micro Group — once a student's been grouped, they drop out
- * of every future picker for that stream so the same 49 students don't
- * keep re-appearing after 20 of them already got a group. */
+ * Group session at all. Also excludes anyone already sitting in a group
+ * that hasn't had its session completed yet — once a student's been put
+ * in a PENDING group, they drop out of the picker so the same 49
+ * students don't keep re-appearing after 20 of them already got a group.
+ * A student whose earlier group's session is already completed (they've
+ * since advanced to the next stage) is NOT excluded — otherwise a
+ * student could never be regrouped for "Group Workshop 2" after
+ * finishing "Micro Group Workshop", since they'd still technically be a
+ * member of their first, already-finished group forever.
+ *
+ * Students and Counselling are no longer independent of each other here:
+ * a student only shows up once their own pipeline Stage (the same Stage
+ * the Students list shows) is actually "Micro Group Workshop" or "Group
+ * Workshop 2" — the two rounds of group workshop a student passes
+ * through between Introductory and 1 to 1 Counselling (see
+ * COUNSELLING_STAGES). Someone still on "Introductory", or already
+ * advanced to "1 to 1 Counselling", can't be picked here at all. */
 export async function listCandidateStudentsForTheme(session, theme) {
   const streamValue = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" }[theme];
   if (!streamValue) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
@@ -143,15 +157,16 @@ export async function listCandidateStudentsForTheme(session, theme) {
      FROM leads l
      JOIN lead_custom_field_values lcfv ON lcfv.lead_id = l.id
      JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id AND lcf.field_key = 'stream' AND lcf.company_id = ?
-     WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ?
+     WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ? AND l.stage IN (?)
        AND EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id AND wa.student_attended = 1)
        AND NOT EXISTS (
          SELECT 1 FROM counselling_group_members cgm
          JOIN counselling_groups cg ON cg.id = cgm.group_id AND cg.is_deleted = 0
          WHERE cgm.lead_id = l.id
+           AND NOT EXISTS (SELECT 1 FROM counselling_sessions cs WHERE cs.group_id = cg.id AND cs.status = 'completed')
        )
      ORDER BY l.name ASC`,
-    [session.company_id, session.company_id, session.company_id, streamValue]
+    [session.company_id, session.company_id, session.company_id, streamValue, MICRO_GROUP_STAGES]
   );
   return rows;
 }

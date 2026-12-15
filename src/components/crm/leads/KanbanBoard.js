@@ -41,8 +41,12 @@ function AddStageColumn({ onAdd }) {
   );
 }
 
-export default function KanbanBoard({ initialLeads, stages, currentUserId, canClaim, canManageAssignment, isChildCompany = false }) {
+export default function KanbanBoard({ initialLeads, stages, currentUserId, canClaim, canManageAssignment, isChildCompany = false, isPeeking = false }) {
   const terms = getCrmTerms(isChildCompany);
+  // Same rule as LeadsTable's canMoveStage — a school's own staff can no
+  // longer drag a card to a new stage or add a stage column; only Global
+  // Vista, while peeking into that school, can.
+  const canMoveStage = !isChildCompany || isPeeking;
   const [leads, setLeads] = useState(initialLeads);
   const [stageList, setStageList] = useState(stages);
   const [dragId, setDragId] = useState(null);
@@ -123,9 +127,9 @@ export default function KanbanBoard({ initialLeads, stages, currentUserId, canCl
           return (
             <div
               key={stage}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStage(stage); }}
+              onDragOver={(e) => { if (canMoveStage) { e.preventDefault(); setDragOverStage(stage); } }}
               onDragLeave={() => setDragOverStage((s) => (s === stage ? null : s))}
-              onDrop={(e) => { e.preventDefault(); setDragOverStage(null); if (dragId) moveLead(dragId, stage); }}
+              onDrop={(e) => { e.preventDefault(); setDragOverStage(null); if (canMoveStage && dragId) moveLead(dragId, stage); }}
               className={`shrink-0 w-72 rounded-xl border transition-colors ${isOver ? "border-indigo-500 bg-indigo-500/5" : "border-border bg-background/50"}`}
             >
               <div className="flex items-center justify-between px-3 py-2.5 border-b border-border sticky top-0 bg-background/80 backdrop-blur rounded-t-xl">
@@ -137,11 +141,11 @@ export default function KanbanBoard({ initialLeads, stages, currentUserId, canCl
                 {items.map((lead) => (
                   <div
                     key={lead.id}
-                    draggable
-                    onDragStart={() => setDragId(lead.id)}
+                    draggable={canMoveStage}
+                    onDragStart={() => canMoveStage && setDragId(lead.id)}
                     onDragEnd={() => setDragId(null)}
                     onClick={() => setPreviewId(lead.id)}
-                    className={`group bg-card border border-border rounded-lg p-3 cursor-grab active:cursor-grabbing transition-all hover:border-border hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 ${dragId === lead.id ? "opacity-40" : ""}`}
+                    className={`group bg-card border border-border rounded-lg p-3 ${canMoveStage ? "cursor-grab active:cursor-grabbing" : ""} transition-all hover:border-border hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 ${dragId === lead.id ? "opacity-40" : ""}`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <p className="text-foreground text-sm font-medium truncate">{lead.name}</p>
@@ -177,7 +181,7 @@ export default function KanbanBoard({ initialLeads, stages, currentUserId, canCl
             </div>
           );
         })}
-        {isChildCompany && <AddStageColumn onAdd={addStage} />}
+        {isChildCompany && canMoveStage && <AddStageColumn onAdd={addStage} />}
       </div>
       {previewId && <LeadPreviewDrawer leadId={previewId} onClose={() => setPreviewId(null)} isChildCompany={isChildCompany} />}
     </>

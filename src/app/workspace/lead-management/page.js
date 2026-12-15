@@ -140,7 +140,7 @@ export default async function LeadManagementPage({ searchParams }) {
         </div>
       </div>
 
-      {isChildCompany && <StageTabs stages={stages} counts={stageCounts} total={allStudentsTotal} />}
+      {isChildCompany && <StageTabs stages={stages} counts={stageCounts} total={allStudentsTotal} canManageStages={!!session.is_peeking} />}
       <LeadFilters
         allowImportExport={canImportExport} isChildCompany={isChildCompany}
         aggregated={isAggregated} schools={result.schools || []}
@@ -158,6 +158,7 @@ export default async function LeadManagementPage({ searchParams }) {
         sortKey={sp?.sort || "created_at"}
         sortDir={sp?.dir || "DESC"}
         isChildCompany={isChildCompany}
+        isPeeking={!!session.is_peeking}
         stages={stages}
         customFields={customFields}
         aggregated={isAggregated}

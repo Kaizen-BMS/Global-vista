@@ -9,7 +9,7 @@ import { apiFetch } from "@/components/shared/apiClient";
 // Same `stage` param LeadFilters' (now-hidden, for schools) stage select
 // used to read/write — this replaces that dropdown with a more prominent,
 // count-badged tab row, same URL contract so nothing else needs to change.
-export default function StageTabs({ stages, counts, total }) {
+export default function StageTabs({ stages, counts, total, canManageStages = false }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -63,7 +63,7 @@ export default function StageTabs({ stages, counts, total }) {
           {stage} ({counts[stage] || 0})
         </button>
       ))}
-      {adding ? (
+      {canManageStages && (adding ? (
         <form onSubmit={submitAdd} className="flex items-center gap-1 px-1">
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="New stage name" className="px-2 py-1 rounded-md bg-muted border border-border text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 w-40" />
           <button type="submit" disabled={saving || !name.trim()} className="p-1.5 rounded-md bg-indigo-600 text-white disabled:opacity-60 cursor-pointer">
@@ -75,7 +75,7 @@ export default function StageTabs({ stages, counts, total }) {
         <button onClick={() => setAdding(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer">
           <Plus className="h-3.5 w-3.5" /> Add Stage
         </button>
-      )}
+      ))}
     </div>
   );
 }

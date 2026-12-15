@@ -90,7 +90,7 @@ function SessionMediaBrowser({ schools }) {
   );
 }
 
-export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stages = [], stats = null, schools = [] }) {
+export default function CounsellingHome({ initialGroups, isOwner = false, homeCompanyId = null, gveCompanyId = null, stats = null, schools = [] }) {
   const router = useRouter();
   const [ownerTab, setOwnerTab] = useState("groups");
   const [mediaWorkshopType, setMediaWorkshopType] = useState("introductory");
@@ -243,7 +243,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
       </div>
 
       {tab === "introductory" ? (
-        <IntroductoryWorkshopTab stages={stages} />
+        <IntroductoryWorkshopTab />
       ) : tab === "groups" ? (
         <div className="space-y-4">
           <div className="flex justify-end">
