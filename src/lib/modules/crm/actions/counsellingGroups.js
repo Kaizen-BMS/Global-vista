@@ -129,7 +129,10 @@ export async function deleteCounsellingGroup(session, groupId, actorId) {
  * stream students), not a mixed pick from the whole school. Also requires
  * having actually attended an Introductory Workshop first — a student who
  * hasn't been through that step yet shouldn't be pickable for a Micro
- * Group session at all. */
+ * Group session at all. Also excludes anyone already sitting in another
+ * (non-deleted) Micro Group — once a student's been grouped, they drop out
+ * of every future picker for that stream so the same 49 students don't
+ * keep re-appearing after 20 of them already got a group. */
 export async function listCandidateStudentsForTheme(session, theme) {
   const streamValue = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" }[theme];
   if (!streamValue) { const e = new Error("Invalid theme."); e.status = 400; throw e; }
@@ -142,6 +145,11 @@ export async function listCandidateStudentsForTheme(session, theme) {
      JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id AND lcf.field_key = 'stream' AND lcf.company_id = ?
      WHERE l.company_id = ? AND l.${NOT_DELETED} AND lcfv.value = ?
        AND EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id AND wa.student_attended = 1)
+       AND NOT EXISTS (
+         SELECT 1 FROM counselling_group_members cgm
+         JOIN counselling_groups cg ON cg.id = cgm.group_id AND cg.is_deleted = 0
+         WHERE cgm.lead_id = l.id
+       )
      ORDER BY l.name ASC`,
     [session.company_id, session.company_id, session.company_id, streamValue]
   );
