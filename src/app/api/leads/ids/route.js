@@ -21,6 +21,7 @@ export const GET = withErrorHandling(async (request) => {
   const ids = session.can_create_child_companies
     ? await listAllAggregatedLeadIds(session, {
         schoolId: searchParams.get("school") || null, search: searchParams.get("q") || searchParams.get("search") || null,
+        stage: searchParams.get("stage") || null,
         priority: searchParams.get("priority") || null, assignedTo: searchParams.get("assignedTo") || null,
         tag: searchParams.get("tag") || null, sourceName: searchParams.get("sourceId") || null, serviceName: searchParams.get("serviceId") || null,
         createdFrom: searchParams.get("createdFrom") || null, createdTo: searchParams.get("createdTo") || null,

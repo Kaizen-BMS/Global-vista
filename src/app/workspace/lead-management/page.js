@@ -45,7 +45,7 @@ export default async function LeadManagementPage({ searchParams }) {
   const [result, stages, stageCountRows, sourceRows, serviceRows, tags, counsellorsResult, canCreate, canAssign, canUpdate, canImportExport, canManageNotes, canManageWorkshops, customFields] = await Promise.all([
     isAggregated
       ? listAggregatedSchoolLeads(session, {
-          schoolId: sp?.school || null, search: sp?.q || sp?.search || null, priority: sp?.priority || null,
+          schoolId: sp?.school || null, search: sp?.q || sp?.search || null, stage: sp?.stage || null, priority: sp?.priority || null,
           assignedTo: sp?.assignedTo || null, tag: sp?.tag || null,
           sourceName: sp?.sourceId || null, serviceName: sp?.serviceId || null,
           createdFrom: sp?.createdFrom || null, createdTo: sp?.createdTo || null,

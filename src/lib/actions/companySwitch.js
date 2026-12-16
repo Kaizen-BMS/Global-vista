@@ -608,7 +608,7 @@ export async function getAggregatedLeadsByStage(session) {
  * a second read-only view bolted on top.
  */
 export async function listAggregatedSchoolLeads(session, {
-  schoolId = null, search = null, priority = null, assignedTo = null, tag = null,
+  schoolId = null, search = null, stage = null, priority = null, assignedTo = null, tag = null,
   sourceName = null, serviceName = null, createdFrom = null, createdTo = null,
   customFieldFilters = null,
   sort = "created_at", dir = "DESC",
@@ -651,6 +651,11 @@ export async function listAggregatedSchoolLeads(session, {
     where.push(`(l.company_id != ? OR l.assigned_to = ? OR l.assigned_to IS NULL)`);
     params.push(session.company_id, session.id);
   }
+  // Every school shares the identical stage names (see
+  // getUniformPipelineStages, which is what populates this filter's own
+  // options), so a plain name match is safe here the same way it is for
+  // a single school's own listLeads.
+  if (stage) { where.push("l.stage = ?"); params.push(stage); }
   if (priority) { where.push("l.priority = ?"); params.push(priority); }
   // A specific named counsellor isn't offered here (unlike a single
   // company's own LeadFilters) — "assigned to" a user id only means
@@ -743,7 +748,7 @@ export async function listAggregatedSchoolLeads(session, {
  * ever find GVE's own Direct Leads. Mirrors listAggregatedSchoolLeads's
  * own filter-building exactly, just ids only, no row data/pagination. */
 export async function listAllAggregatedLeadIds(session, {
-  schoolId = null, search = null, priority = null, assignedTo = null, tag = null,
+  schoolId = null, search = null, stage = null, priority = null, assignedTo = null, tag = null,
   sourceName = null, serviceName = null, createdFrom = null, createdTo = null,
   customFieldFilters = null,
 } = {}) {
@@ -766,6 +771,7 @@ export async function listAllAggregatedLeadIds(session, {
 
   const where = [`l.company_id IN (?)`, `l.is_deleted = 0`];
   const params = [ids];
+  if (stage) { where.push("l.stage = ?"); params.push(stage); }
   if (priority) { where.push("l.priority = ?"); params.push(priority); }
   if (assignedTo === "unassigned") where.push("l.assigned_to IS NULL");
   else if (assignedTo === "me") { where.push("l.assigned_to = ?"); params.push(session.id); }
