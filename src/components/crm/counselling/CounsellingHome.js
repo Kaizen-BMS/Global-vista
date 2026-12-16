@@ -14,11 +14,36 @@ const [MICRO_GROUP_STAGE, GROUP_WORKSHOP_2_STAGE] = MICRO_GROUP_STAGES;
 const THEME_LABEL = { medical: "Medical", non_medical: "Non-Medical", commerce: "Commerce", arts: "Arts" };
 const SESSION_TYPE_LABEL = { micro_group: "Micro-Group", individual: "Individual", introductory: "Introductory Workshop" };
 
+const GROUP_SORTS = {
+  newest: { label: "Newest first", cmp: (a, b) => new Date(b.created_at) - new Date(a.created_at) },
+  oldest: { label: "Oldest first", cmp: (a, b) => new Date(a.created_at) - new Date(b.created_at) },
+  name: { label: "Name A-Z", cmp: (a, b) => a.display_name.localeCompare(b.display_name) },
+  members: { label: "Most students", cmp: (a, b) => b.memberCount - a.memberCount },
+};
+
+function SortFilterBar({ sortKey, onSortChange, themeFilter, onThemeChange }) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <select value={themeFilter} onChange={(e) => onThemeChange(e.target.value)}
+        className="px-2.5 py-1.5 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer">
+        <option value="">All Themes</option>
+        {Object.entries(THEME_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <select value={sortKey} onChange={(e) => onSortChange(e.target.value)}
+        className="px-2.5 py-1.5 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer">
+        {Object.entries(GROUP_SORTS).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function SessionMediaBrowser({ schools }) {
   const [selectedSchools, setSelectedSchools] = useState([]);
   const [items, setItems] = useState(null);
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [mediaSort, setMediaSort] = useState("newest");
+  const [mediaTypeFilter, setMediaTypeFilter] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,6 +73,15 @@ function SessionMediaBrowser({ schools }) {
     } catch (err) { toast.error(err.message); } finally { setDeletingId(null); }
   }
 
+  const visibleItems = (() => {
+    let list = items || [];
+    if (mediaTypeFilter) list = list.filter((m) => m.mediaType === mediaTypeFilter);
+    list = [...list].sort((a, b) => mediaSort === "newest"
+      ? new Date(b.capturedAt) - new Date(a.capturedAt)
+      : new Date(a.capturedAt) - new Date(b.capturedAt));
+    return list;
+  })();
+
   return (
     <div className="space-y-3">
       {schools.length > 0 && (
@@ -64,12 +98,26 @@ function SessionMediaBrowser({ schools }) {
           ))}
         </div>
       )}
+      <div className="flex items-center gap-2 flex-wrap">
+        <select value={mediaTypeFilter} onChange={(e) => setMediaTypeFilter(e.target.value)}
+          className="px-2.5 py-1.5 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer">
+          <option value="">All Types</option>
+          <option value="photo">Photo</option>
+          <option value="screen">Screen</option>
+          <option value="video">Video</option>
+        </select>
+        <select value={mediaSort} onChange={(e) => setMediaSort(e.target.value)}
+          className="px-2.5 py-1.5 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
       <div className="bg-card border border-border rounded-xl divide-y divide-border">
         {loading || items === null ? (
           <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 text-muted-foreground animate-spin" /></div>
-        ) : items.length === 0 ? (
+        ) : visibleItems.length === 0 ? (
           <p className="text-muted-foreground text-sm text-center py-10">No session photos or videos yet.</p>
-        ) : items.map((m) => (
+        ) : visibleItems.map((m) => (
           <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
             <span className="flex items-center gap-2.5 min-w-0 text-foreground">
               {m.mediaType === "video" ? <VideoIcon className="h-4 w-4 text-indigo-400 shrink-0" /> : <ImageIcon className="h-4 w-4 text-indigo-400 shrink-0" />}
@@ -96,6 +144,10 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
   const router = useRouter();
   const [ownerTab, setOwnerTab] = useState("groups");
   const [ownerGroupStage, setOwnerGroupStage] = useState(MICRO_GROUP_STAGE);
+  const [ownerGroupSort, setOwnerGroupSort] = useState("newest");
+  const [ownerGroupTheme, setOwnerGroupTheme] = useState("");
+  const [groupSort, setGroupSort] = useState("newest");
+  const [groupTheme, setGroupTheme] = useState("");
   const [mediaWorkshopType, setMediaWorkshopType] = useState("introductory");
   const [expandedSchools, setExpandedSchools] = useState(() => new Set());
   const [tab, setTab] = useState("groups");
@@ -187,7 +239,9 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
             </div>
           </div>
         ) : (() => {
-          const roundGroups = groups.filter((g) => (g.stageName || MICRO_GROUP_STAGE) === ownerGroupStage);
+          let roundGroups = groups.filter((g) => (g.stageName || MICRO_GROUP_STAGE) === ownerGroupStage);
+          if (ownerGroupTheme) roundGroups = roundGroups.filter((g) => g.theme === ownerGroupTheme);
+          roundGroups = [...roundGroups].sort(GROUP_SORTS[ownerGroupSort].cmp);
           const bySchool = new Map();
           for (const g of roundGroups) {
             if (!bySchool.has(g.companyId)) bySchool.set(g.companyId, { schoolName: g.schoolName, rows: [] });
@@ -195,13 +249,16 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
           }
           return (
             <div className="space-y-3">
-              <div className="flex items-center gap-1.5">
-                {[MICRO_GROUP_STAGE, GROUP_WORKSHOP_2_STAGE].map((s) => (
-                  <button key={s} type="button" onClick={() => setOwnerGroupStage(s)}
-                    className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${ownerGroupStage === s ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
-                    {s}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-1.5">
+                  {[MICRO_GROUP_STAGE, GROUP_WORKSHOP_2_STAGE].map((s) => (
+                    <button key={s} type="button" onClick={() => setOwnerGroupStage(s)}
+                      className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${ownerGroupStage === s ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                <SortFilterBar sortKey={ownerGroupSort} onSortChange={setOwnerGroupSort} themeFilter={ownerGroupTheme} onThemeChange={setOwnerGroupTheme} />
               </div>
               {roundGroups.length === 0 ? (
                 <p className="text-muted-foreground text-sm text-center py-10">No "{ownerGroupStage}" groups created at any school yet.</p>
@@ -252,7 +309,9 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
   // just the second round a student passes through, gated to only
   // happen after Micro Group Workshop (see listCandidateStudentsForTheme).
   const activeGroupStage = tab === "groups" ? MICRO_GROUP_STAGE : tab === "groupWorkshop2" ? GROUP_WORKSHOP_2_STAGE : null;
-  const activeGroups = activeGroupStage ? groups.filter((g) => (g.stageName || MICRO_GROUP_STAGE) === activeGroupStage) : [];
+  let activeGroups = activeGroupStage ? groups.filter((g) => (g.stageName || MICRO_GROUP_STAGE) === activeGroupStage) : [];
+  if (groupTheme) activeGroups = activeGroups.filter((g) => g.theme === groupTheme);
+  activeGroups = [...activeGroups].sort(GROUP_SORTS[groupSort].cmp);
 
   return (
     <div className="space-y-5">
@@ -269,7 +328,8 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
         <IntroductoryWorkshopTab />
       ) : activeGroupStage ? (
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <SortFilterBar sortKey={groupSort} onSortChange={setGroupSort} themeFilter={groupTheme} onThemeChange={setGroupTheme} />
             <button type="button" onClick={() => setCreateStageName(activeGroupStage)} className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium cursor-pointer">
               <Plus className="h-4 w-4" /> New {activeGroupStage}
             </button>

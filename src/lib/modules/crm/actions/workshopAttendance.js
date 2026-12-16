@@ -5,6 +5,7 @@ import { NOT_DELETED, paginate } from "@/lib/helpers/db";
 import { uploadFile, getFileUrl, deleteFile } from "@/lib/services/StorageService";
 import { stampPhotoTimestamp } from "@/lib/modules/crm/actions/sessionMedia";
 import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
+import { updateLeadStage } from "@/lib/modules/crm/actions/leads";
 import { listResourcesUsed } from "@/lib/modules/crm/actions/resources";
 
 const MEDIA_MAX_SIZE_BYTES = 15 * 1024 * 1024; // one photo or one ~30s clip
@@ -54,12 +55,16 @@ async function assertWorkshopSessionOwned(session, workshopSessionId) {
 
 /** Roster = every active (non-deleted) student in this company, pre-filtered
  * to the session's own `stage_name` when it was given one (the common case:
- * a workshop tied to "Group Workshop 1" only invites students currently on
- * that stage) — otherwise every active student, for an ad hoc session. */
+ * a workshop tied to "Introductory" invites students currently on that
+ * stage) — otherwise every active student, for an ad hoc session. A brand
+ * new/never-engaged student has no Counselling stage at all yet (stage IS
+ * NULL, "Not Started") rather than defaulting onto "Introductory" — they
+ * still belong on this roster (being invited here is literally what
+ * sends them into Introductory, see saveWorkshopAttendance below), so the
+ * filter matches either the exact stage or NULL. */
 export async function getWorkshopSessionDetail(session, workshopSessionId) {
   const workshopSession = await assertWorkshopSessionOwned(session, workshopSessionId);
-  const stageFilter = workshopSession.stage_name ? "AND l.stage = ?" : "";
-  const params = workshopSession.stage_name ? [session.company_id, workshopSessionId, workshopSession.stage_name] : [session.company_id, workshopSessionId];
+  const stageFilter = workshopSession.stage_name ? "AND (l.stage = ? OR l.stage IS NULL)" : "";
   const [roster] = await pool.query(
     `SELECT l.id AS leadId, l.name, l.stage,
             (SELECT lcfv.value FROM lead_custom_field_values lcfv JOIN lead_custom_fields lcf ON lcf.id = lcfv.custom_field_id
@@ -94,24 +99,31 @@ export async function saveWorkshopAttendance(session, workshopSessionId, rows, a
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 
-  // Completing the Introductory Workshop is what's supposed to move a
-  // student off that stage — without this, the same students keep
-  // showing up on every later Introductory Workshop roster, and nobody
-  // ever becomes visible to the Micro-Group candidate picker (see
-  // listCandidateStudentsForTheme's attendance check). Only workshops
-  // created against one specific stage can auto-advance (an "invite
-  // every active student" ad hoc workshop has no single stage to move
-  // students off), and only students actually ON that stage right now —
-  // never re-attempted for someone already moved on, and a student
-  // already on the last stage just silently stays put rather than
-  // blocking the rest of the save.
+  // Being put on an Introductory Workshop roster at all is what sends a
+  // "Not Started" (stage IS NULL) student into "Introductory" — the
+  // school has now actually engaged them, which is the whole point of
+  // not defaulting everyone there automatically. Completing the
+  // workshop (attended) is what's supposed to move them OFF that stage
+  // next — without this, the same students keep showing up on every
+  // later Introductory Workshop roster, and nobody ever becomes visible
+  // to the Micro-Group candidate picker (see listCandidateStudentsForTheme's
+  // stage check). Only workshops created against one specific stage can
+  // auto-advance (an "invite every active student" ad hoc workshop has
+  // no single stage to move students off), and a student already past
+  // that stage just silently stays put rather than blocking the rest of
+  // the save.
   if (workshopSession.stage_name) {
-    const attendedIds = rows.filter((r) => r.studentAttended).map((r) => r.leadId);
-    for (const leadId of attendedIds) {
+    for (const row of rows) {
       try {
-        const [[lead]] = await pool.query(`SELECT stage FROM leads WHERE id=? AND company_id=?`, [leadId, session.company_id]);
-        if (lead && lead.stage === workshopSession.stage_name) {
-          await moveToNextStage(session, leadId, actorId);
+        const [[lead]] = await pool.query(`SELECT stage FROM leads WHERE id=? AND company_id=?`, [row.leadId, session.company_id]);
+        if (!lead) continue;
+        let stage = lead.stage;
+        if (stage === null) {
+          await updateLeadStage(session, row.leadId, workshopSession.stage_name, actorId);
+          stage = workshopSession.stage_name;
+        }
+        if (row.studentAttended && stage === workshopSession.stage_name) {
+          await moveToNextStage(session, row.leadId, actorId);
         }
       } catch { /* already on the last stage, or not a school session — leave them where they are */ }
     }

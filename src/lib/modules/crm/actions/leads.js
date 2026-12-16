@@ -434,15 +434,15 @@ export async function createLead(session, data, createdBy) {
   const duplicate = await findDuplicateLead(session.company_id, { name: data.name, phone: data.phone, email: data.email });
   const leadNumber = await generateLeadNumber();
   const studentCode = session.is_child_company ? await generateStudentCode(session.company_id) : null;
-  // A school with its own custom pipeline (Group Workshop 1, …) must start
-  // a new student on ITS first stage, not the hardcoded literal "New
-  // Lead" — that string isn't one of its configured stages at all, so a
-  // student created there could never appear on a stage tab/Kanban column
-  // or be moved via Move to Next/Previous Stage. getLeadPipelineStages
-  // already falls back to LEAD_STAGES (whose own first entry IS "New
-  // Lead") for every company without a custom pipeline, so this is a
-  // strict improvement with no behavior change for anyone else.
-  const [initialStage] = await getLeadPipelineStages(session);
+  // A school's own students start with NO Counselling stage at all
+  // (stage = NULL, shown as "Not Started") rather than defaulting
+  // straight onto "Introductory" — "Introductory" means the school has
+  // actually created/invited them to a real Introductory Workshop, not
+  // just that they exist. A non-school (GVE's own direct leads, or any
+  // plain company) keeps starting on its own first pipeline stage, same
+  // as before — getLeadPipelineStages falls back to LEAD_STAGES (whose
+  // first entry IS "New Lead") for those.
+  const initialStage = session.is_child_company ? null : (await getLeadPipelineStages(session))[0];
 
   const [result] = await pool.query(
     `INSERT INTO leads (

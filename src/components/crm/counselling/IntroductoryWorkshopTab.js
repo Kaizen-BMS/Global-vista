@@ -80,6 +80,8 @@ export default function IntroductoryWorkshopTab() {
   const router = useRouter();
   const [sessions, setSessions] = useState(null);
   const [showNew, setShowNew] = useState(false);
+  const [sort, setSort] = useState("newest");
+  const [statusFilter, setStatusFilter] = useState("");
 
   const load = useCallback(async () => {
     const res = await apiFetch("/api/workshops/sessions");
@@ -89,9 +91,19 @@ export default function IntroductoryWorkshopTab() {
 
   useEffect(() => { load(); }, [load]);
 
+  const visibleSessions = (() => {
+    let list = sessions || [];
+    if (statusFilter === "completed") list = list.filter((s) => s.completed_at);
+    else if (statusFilter === "in_progress") list = list.filter((s) => !s.completed_at);
+    list = [...list].sort((a, b) => sort === "newest"
+      ? new Date(b.scheduled_at) - new Date(a.scheduled_at)
+      : new Date(a.scheduled_at) - new Date(b.scheduled_at));
+    return list;
+  })();
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <a href="/workspace/resources" className="flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300">
           <FolderOpen className="h-3.5 w-3.5" /> Open Introductory Workshop Resources
         </a>
@@ -100,12 +112,26 @@ export default function IntroductoryWorkshopTab() {
         </button>
       </div>
 
+      <div className="flex items-center gap-2 flex-wrap">
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-2.5 py-1.5 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer">
+          <option value="">All Statuses</option>
+          <option value="in_progress">In progress</option>
+          <option value="completed">Completed</option>
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value)}
+          className="px-2.5 py-1.5 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
+
       <div className="bg-card border border-border rounded-xl divide-y divide-border">
         {sessions === null ? (
           <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 text-muted-foreground animate-spin" /></div>
-        ) : sessions.length === 0 ? (
+        ) : visibleSessions.length === 0 ? (
           <p className="text-muted-foreground text-sm text-center py-10">No Introductory Workshops yet. Create one to get started.</p>
-        ) : sessions.map((s) => (
+        ) : visibleSessions.map((s) => (
           <button key={s.id} type="button" onClick={() => router.push(`/workspace/counselling/workshops/${s.id}`)}
             className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition cursor-pointer">
             <div className="flex items-center gap-3 min-w-0">
