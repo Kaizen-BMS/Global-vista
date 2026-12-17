@@ -6,9 +6,9 @@ import { NOT_DELETED } from "@/lib/helpers/db";
 import { listSessionMedia } from "@/lib/modules/crm/actions/sessionMedia";
 import { listResourcesUsed } from "@/lib/modules/crm/actions/resources";
 import { getLeadCustomFieldValues, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
-import { moveToNextStage } from "@/lib/modules/crm/actions/leadStageProgress";
+import { updateLeadStage } from "@/lib/modules/crm/actions/leads";
 import { generateCareerComparison } from "@/lib/ai/careerResearch";
-import { INDIVIDUAL_STAGE } from "@/lib/modules/crm/constants/counsellingStages";
+import { INDIVIDUAL_STAGE, MICRO_GROUP_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
 
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
 const CAREER_CHOICE_KEYS = ["career_choice_1", "career_choice_2", "career_choice_3"];
@@ -114,6 +114,15 @@ export async function saveLeadCareerChoices(session, leadId, { careerChoice1, ca
  * during Individual Counselling (see generateAiComparison below) depends
  * on exactly those three being set, so the group session is where the
  * counsellor is made to collect them before anyone progresses.
+ *
+ * The target stage is resolved from the SESSION's own context (which
+ * round its group is for) rather than from the lead's current
+ * leads.stage value — deliberately, so this never depends on whatever
+ * leads.stage happens to say right now. moveToNextStage's generic
+ * "whatever's next after my current stage" logic broke here the moment
+ * a lead's stage was reset/NULL/out of sync with the group they were
+ * actually sitting in (e.g. the 2026-12-16 Not-Started reset), throwing
+ * "Already on the last stage" for students mid-session in a real group.
  */
 export async function advanceGroupMemberStage(session, leadId, sessionId, actorId) {
   const values = await getLeadCustomFieldValues(session, leadId);
@@ -124,7 +133,22 @@ export async function advanceGroupMemberStage(session, leadId, sessionId, actorI
     e.status = 400;
     throw e;
   }
-  await moveToNextStage(session, leadId, actorId);
+
+  const [[sessionRow]] = await pool.query(
+    `SELECT s.session_type AS sessionType, g.stage_name AS groupStageName
+     FROM counselling_sessions s LEFT JOIN counselling_groups g ON g.id = s.group_id
+     WHERE s.id = ? AND s.company_id = ?`,
+    [sessionId, session.company_id]
+  );
+  if (sessionRow?.sessionType === "micro_group" && sessionRow.groupStageName) {
+    // Micro Group Workshop -> Group Workshop 2 -> 1 to 1 Counselling.
+    const targetStage = sessionRow.groupStageName === MICRO_GROUP_STAGES[0] ? MICRO_GROUP_STAGES[1] : INDIVIDUAL_STAGE;
+    await updateLeadStage(session, leadId, targetStage, actorId);
+  }
+  // Individual sessions: "1 to 1 Counselling" is already the last stage —
+  // there's nowhere further to move them, so this just records
+  // stage_moved_at below without touching leads.stage at all.
+
   // Tracks "moved during THIS session" (leads.stage itself is a single,
   // continuously-advancing value with no session context of its own) —
   // completeSession's gate below reads this, not leads.stage.

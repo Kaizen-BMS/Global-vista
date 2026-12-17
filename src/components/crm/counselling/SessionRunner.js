@@ -198,10 +198,15 @@ function FinalStagePanel({ attendees, attendance, sessionId, sessionType, stageM
     setMovingLeadId(leadId);
     try {
       if (requireCareerChoices) await putCareerChoices(leadId);
-      const url = requireCareerChoices ? `/api/counselling/leads/${leadId}/advance-stage` : `/api/leads/${leadId}/stage-move`;
-      const res = await apiFetch(url, {
+      // Always goes through advanceGroupMemberStage (never the generic,
+      // manual /stage-move route) — Individual sessions have nowhere
+      // further to move to (1 to 1 Counselling is already the last
+      // stage), but still need to record stage_moved_at the same way a
+      // Micro-Group round does. The generic route is reserved for
+      // Global Vista's own manual override, not a real session's flow.
+      const res = await apiFetch(`/api/counselling/leads/${leadId}/advance-stage`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: requireCareerChoices ? JSON.stringify({ sessionId }) : undefined,
+        body: JSON.stringify({ sessionId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to move to the next stage.");
