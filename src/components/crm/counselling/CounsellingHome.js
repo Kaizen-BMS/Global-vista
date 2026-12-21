@@ -234,7 +234,13 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
               <AdminSessionOverview workshopType={mediaWorkshopType} homeCompanyId={homeCompanyId} gveCompanyId={gveCompanyId} />
             </div>
             <div className="space-y-2">
-              <p className="text-foreground font-medium text-sm">Captured Media</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-foreground font-medium text-sm">Captured Media</p>
+                <a href="/api/counselling/media/export" download
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-medium transition">
+                  Download All (ZIP, by School &amp; Day)
+                </a>
+              </div>
               <SessionMediaBrowser schools={schools} />
             </div>
           </div>

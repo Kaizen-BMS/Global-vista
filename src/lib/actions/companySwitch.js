@@ -1119,6 +1119,36 @@ export async function getAggregatedSessionMedia(session, { companyIds = null } =
 }
 
 /**
+ * Full (un-LIMITed) set of every captured photo/video across both media
+ * tables, for the "download everything as a ZIP" export — grouped by
+ * file_url the same way getAggregatedSessionMedia is, so a Micro-Group
+ * capture's fanned-out per-attendee rows still produce one file in the
+ * archive, not one copy per student in the room.
+ */
+export async function listAllSessionMediaForExport(session, { companyIds = null } = {}) {
+  const allowedIds = await aggregatedCompanyIds(session);
+  const ids = companyIds?.length ? companyIds.filter((id) => allowedIds.includes(id)) : allowedIds;
+  if (!ids.length) return [];
+
+  const [counsellingRows] = await pool.query(
+    `SELECT co.name AS schoolName, m.file_url AS fileUrl, m.captured_at AS capturedAt
+     FROM counselling_session_media m
+     JOIN companies co ON co.id = m.company_id
+     WHERE m.company_id IN (?)
+     GROUP BY m.file_url, co.name, m.captured_at`,
+    [ids]
+  );
+  const [workshopRows] = await pool.query(
+    `SELECT co.name AS schoolName, wm.file_url AS fileUrl, wm.captured_at AS capturedAt
+     FROM workshop_session_media wm
+     JOIN companies co ON co.id = wm.company_id
+     WHERE wm.company_id IN (?)`,
+    [ids]
+  );
+  return [...counsellingRows, ...workshopRows];
+}
+
+/**
  * GVE-only delete for the combined Session Media browser above. The media
  * row belongs to a SCHOOL's own company_id, not GVE's (session.company_id
  * here is GVE itself) — deleteSessionMediaCapture/deleteWorkshopMediaItem
