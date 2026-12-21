@@ -19,7 +19,7 @@ import { enforceLeadLimit } from "@/lib/platform/tenant";
 // must also appear as a column here, so a filter's result is actually
 // visible — hence Academic Year/District/School alongside the original
 // three. Hardcoded, not user input, so safe to inline into SQL directly.
-export const INLINE_CUSTOM_FIELD_KEYS = ["predicted_grade", "previous_year_percentage", "class", "stream", "academic_year", "district", "school_name", "career_choice_1"];
+export const INLINE_CUSTOM_FIELD_KEYS = ["predicted_grade", "previous_year_percentage", "class", "stream", "academic_year", "district", "school_name", "career_choice_1", "career_choice_2", "career_choice_3"];
 
 // "school_name" is also the SELECT alias listAggregatedSchoolLeads
 // already uses for the real company name shown in GVE's "School" column

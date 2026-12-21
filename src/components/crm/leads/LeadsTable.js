@@ -67,6 +67,8 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
   // from a row (see INLINE_ALIAS_OVERRIDES in leads.js).
   const schoolNameField = customFields.find((f) => f.field_key === "school_name");
   const careerChoiceField = customFields.find((f) => f.field_key === "career_choice_1");
+  const careerChoice2Field = customFields.find((f) => f.field_key === "career_choice_2");
+  const careerChoice3Field = customFields.find((f) => f.field_key === "career_choice_3");
   const streamOptions = streamField?.options || [];
   const selectedCount = selectAllMatching ? (totalCount ?? selected.length) : selected.length;
 
@@ -526,6 +528,38 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     };
   }
 
+  // Free-text counterpart to inlineSelectColumn above — same save-on-blur
+  // behavior as Previous Year %, just for a field with no fixed options
+  // (career choices are typed, not picked from a list).
+  function inlineTextColumn(fieldKey, label, field, width = 160) {
+    return {
+      key: fieldKey, label, width, sortable: true,
+      filter: { active: !!searchParams.get(`cf_${fieldKey}`), render: textFilterPopover(`cf_${fieldKey}`, label, `e.g. Doctor`) },
+      render: (l) => {
+        const saving = savingCellKey === `${l.id}:${fieldKey}`;
+        return (
+          <span className="flex items-center gap-1.5">
+            <input
+              type="text"
+              defaultValue={l[fieldKey] || ""}
+              disabled={saving}
+              placeholder="Not set"
+              onClick={(e) => e.stopPropagation()}
+              onBlur={(e) => {
+                e.stopPropagation();
+                const value = e.target.value.trim();
+                if (value !== (l[fieldKey] || "")) updateInlineCustomField(l.id, fieldKey, field.id, value);
+              }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
+              className="w-full px-2 py-1 rounded-md bg-muted border border-border text-foreground text-xs disabled:opacity-60"
+            />
+            {saving && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />}
+          </span>
+        );
+      },
+    };
+  }
+
   const columns = [
     { key: "lead_number", label: `${terms.singular} #`, width: 110, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{l.lead_number}</span> },
     ...(isChildCompany ? [{ key: "student_code", label: "Student ID", width: 130, sortable: true, render: (l) => <span className="text-muted-foreground text-xs">{l.student_code || "—"}</span> }] : []),
@@ -730,32 +764,9 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     ...((isChildCompany || aggregated) && academicYearField ? [inlineSelectColumn("academic_year", "Academic Year", academicYearField, 140)] : []),
     ...((isChildCompany || aggregated) && districtField ? [inlineSelectColumn("district", "District", districtField, 140)] : []),
     ...((isChildCompany || aggregated) && schoolNameField ? [inlineSelectColumn("school_name", "School (Field)", schoolNameField, 150, "cf_school_name")] : []),
-    ...((isChildCompany || aggregated) && careerChoiceField ? [{
-      key: "career_choice_1", label: "Career Choice", width: 160, sortable: true,
-      filter: { active: !!searchParams.get("cf_career_choice_1"), render: textFilterPopover("cf_career_choice_1", "Career Choice", "e.g. Doctor") },
-      render: (l) => {
-        const saving = savingCellKey === `${l.id}:career_choice_1`;
-        return (
-          <span className="flex items-center gap-1.5">
-            <input
-              type="text"
-              defaultValue={l.career_choice_1 || ""}
-              disabled={saving}
-              placeholder="Not set"
-              onClick={(e) => e.stopPropagation()}
-              onBlur={(e) => {
-                e.stopPropagation();
-                const value = e.target.value.trim();
-                if (value !== (l.career_choice_1 || "")) updateInlineCustomField(l.id, "career_choice_1", careerChoiceField.id, value);
-              }}
-              onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
-              className="w-full px-2 py-1 rounded-md bg-muted border border-border text-foreground text-xs disabled:opacity-60"
-            />
-            {saving && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />}
-          </span>
-        );
-      },
-    }] : []),
+    ...((isChildCompany || aggregated) && careerChoiceField ? [inlineTextColumn("career_choice_1", "Career Choice 1", careerChoiceField)] : []),
+    ...((isChildCompany || aggregated) && careerChoice2Field ? [inlineTextColumn("career_choice_2", "Career Choice 2", careerChoice2Field)] : []),
+    ...((isChildCompany || aggregated) && careerChoice3Field ? [inlineTextColumn("career_choice_3", "Career Choice 3", careerChoice3Field)] : []),
     {
       key: "tags", label: "Tags", width: 160, sortable: true,
       filter: { active: !!searchParams.get("tag"), render: selectFilterPopover("tag", "Tag", tags.map((t) => ({ value: t, label: t })), "Any tag") },
