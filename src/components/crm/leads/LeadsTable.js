@@ -66,6 +66,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
   // District/Academic Year, hence "cf_school_name" everywhere it's read
   // from a row (see INLINE_ALIAS_OVERRIDES in leads.js).
   const schoolNameField = customFields.find((f) => f.field_key === "school_name");
+  const careerChoiceField = customFields.find((f) => f.field_key === "career_choice_1");
   const streamOptions = streamField?.options || [];
   const selectedCount = selectAllMatching ? (totalCount ?? selected.length) : selected.length;
 
@@ -729,6 +730,32 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     ...((isChildCompany || aggregated) && academicYearField ? [inlineSelectColumn("academic_year", "Academic Year", academicYearField, 140)] : []),
     ...((isChildCompany || aggregated) && districtField ? [inlineSelectColumn("district", "District", districtField, 140)] : []),
     ...((isChildCompany || aggregated) && schoolNameField ? [inlineSelectColumn("school_name", "School (Field)", schoolNameField, 150, "cf_school_name")] : []),
+    ...((isChildCompany || aggregated) && careerChoiceField ? [{
+      key: "career_choice_1", label: "Career Choice", width: 160, sortable: true,
+      filter: { active: !!searchParams.get("cf_career_choice_1"), render: textFilterPopover("cf_career_choice_1", "Career Choice", "e.g. Doctor") },
+      render: (l) => {
+        const saving = savingCellKey === `${l.id}:career_choice_1`;
+        return (
+          <span className="flex items-center gap-1.5">
+            <input
+              type="text"
+              defaultValue={l.career_choice_1 || ""}
+              disabled={saving}
+              placeholder="Not set"
+              onClick={(e) => e.stopPropagation()}
+              onBlur={(e) => {
+                e.stopPropagation();
+                const value = e.target.value.trim();
+                if (value !== (l.career_choice_1 || "")) updateInlineCustomField(l.id, "career_choice_1", careerChoiceField.id, value);
+              }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
+              className="w-full px-2 py-1 rounded-md bg-muted border border-border text-foreground text-xs disabled:opacity-60"
+            />
+            {saving && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />}
+          </span>
+        );
+      },
+    }] : []),
     {
       key: "tags", label: "Tags", width: 160, sortable: true,
       filter: { active: !!searchParams.get("tag"), render: selectFilterPopover("tag", "Tag", tags.map((t) => ({ value: t, label: t })), "Any tag") },

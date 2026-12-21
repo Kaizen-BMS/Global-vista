@@ -682,8 +682,8 @@ export async function listAggregatedSchoolLeads(session, {
   if (customFieldFilters) {
     for (const [key, value] of Object.entries(customFieldFilters)) {
       if (!value) continue;
-      where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id WHERE v.lead_id = l.id AND f.field_key = ? AND v.value = ?)`);
-      params.push(key, value);
+      where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id WHERE v.lead_id = l.id AND f.field_key = ? AND v.value LIKE ?)`);
+      params.push(key, `%${value}%`);
     }
   }
   if (search) {
@@ -783,8 +783,8 @@ export async function listAllAggregatedLeadIds(session, {
   if (customFieldFilters) {
     for (const [key, value] of Object.entries(customFieldFilters)) {
       if (!value) continue;
-      where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id WHERE v.lead_id = l.id AND f.field_key = ? AND v.value = ?)`);
-      params.push(key, value);
+      where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id WHERE v.lead_id = l.id AND f.field_key = ? AND v.value LIKE ?)`);
+      params.push(key, `%${value}%`);
     }
   }
   if (search) {

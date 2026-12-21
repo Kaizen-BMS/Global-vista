@@ -19,7 +19,7 @@ import { enforceLeadLimit } from "@/lib/platform/tenant";
 // must also appear as a column here, so a filter's result is actually
 // visible — hence Academic Year/District/School alongside the original
 // three. Hardcoded, not user input, so safe to inline into SQL directly.
-export const INLINE_CUSTOM_FIELD_KEYS = ["predicted_grade", "previous_year_percentage", "class", "stream", "academic_year", "district", "school_name"];
+export const INLINE_CUSTOM_FIELD_KEYS = ["predicted_grade", "previous_year_percentage", "class", "stream", "academic_year", "district", "school_name", "career_choice_1"];
 
 // "school_name" is also the SELECT alias listAggregatedSchoolLeads
 // already uses for the real company name shown in GVE's "School" column
@@ -105,8 +105,8 @@ function applyCustomFieldFilters(where, params, customFieldFilters, isChildCompa
   if (!isChildCompany || !customFieldFilters) return;
   for (const [key, value] of Object.entries(customFieldFilters)) {
     if (!value) continue;
-    where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id WHERE v.lead_id = l.id AND f.field_key = ? AND v.value = ?)`);
-    params.push(key, value);
+    where.push(`EXISTS (SELECT 1 FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id WHERE v.lead_id = l.id AND f.field_key = ? AND v.value LIKE ?)`);
+    params.push(key, `%${value}%`);
   }
 }
 
