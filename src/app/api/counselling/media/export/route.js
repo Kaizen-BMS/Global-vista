@@ -8,10 +8,11 @@ import { getFileBuffer } from "@/lib/services/StorageService";
 
 /**
  * Streams every captured photo/video GVE can see as one ZIP, folder-wise
- * by School then by the day it was captured (captured_at's own date, the
- * server-timestamp column — never anything client-supplied). Files
- * missing from storage (already wiped before a backup) are skipped
- * rather than failing the whole export.
+ * by School, then by the day it was captured (captured_at's own date, the
+ * server-timestamp column — never anything client-supplied), then by the
+ * SESSION itself — so two sessions run on the same day never get their
+ * captures mixed into one folder. Files missing from storage (already
+ * wiped before a backup) are skipped rather than failing the whole export.
  */
 export const GET = withErrorHandling(async (request) => {
   const session = await getSession();
@@ -30,8 +31,9 @@ export const GET = withErrorHandling(async (request) => {
         const buffer = await getFileBuffer(row.fileUrl);
         const day = new Date(row.capturedAt).toISOString().slice(0, 10);
         const safeSchool = row.schoolName.replace(/[^a-zA-Z0-9 _-]/g, "_").trim() || "Unknown School";
+        const safeSession = `${(row.sessionLabel || "Session").replace(/[^a-zA-Z0-9 _-]/g, "_").trim()} (Session ${row.sessionId})`;
         const fileName = row.fileUrl.split("/").pop();
-        archive.append(buffer, { name: `${safeSchool}/${day}/${fileName}` });
+        archive.append(buffer, { name: `${safeSchool}/${day}/${safeSession}/${fileName}` });
       } catch (err) {
         console.error("Skipping missing file in session media export:", row.fileUrl, err.message);
       }

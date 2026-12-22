@@ -1130,18 +1130,28 @@ export async function listAllSessionMediaForExport(session, { companyIds = null 
   const ids = companyIds?.length ? companyIds.filter((id) => allowedIds.includes(id)) : allowedIds;
   if (!ids.length) return [];
 
+  // sessionLabel groups the ZIP one level further than just School/Day —
+  // each session (a Micro Group's own run, or one individual's own
+  // session) gets its own subfolder, so two sessions captured on the same
+  // day never get their photos/clips mixed into one pile.
   const [counsellingRows] = await pool.query(
-    `SELECT co.name AS schoolName, m.file_url AS fileUrl, m.captured_at AS capturedAt
+    `SELECT co.name AS schoolName, m.file_url AS fileUrl, m.captured_at AS capturedAt, m.session_id AS sessionId,
+            COALESCE(cg.display_name, CONCAT('Individual - ', l.name)) AS sessionLabel
      FROM counselling_session_media m
      JOIN companies co ON co.id = m.company_id
+     JOIN counselling_sessions cs ON cs.id = m.session_id
+     LEFT JOIN counselling_groups cg ON cg.id = cs.group_id
+     LEFT JOIN leads l ON l.id = cs.lead_id
      WHERE m.company_id IN (?)
-     GROUP BY m.file_url, co.name, m.captured_at`,
+     GROUP BY m.file_url, co.name, m.captured_at, m.session_id, sessionLabel`,
     [ids]
   );
   const [workshopRows] = await pool.query(
-    `SELECT co.name AS schoolName, wm.file_url AS fileUrl, wm.captured_at AS capturedAt
+    `SELECT co.name AS schoolName, wm.file_url AS fileUrl, wm.captured_at AS capturedAt, wm.workshop_session_id AS sessionId,
+            ws.title AS sessionLabel
      FROM workshop_session_media wm
      JOIN companies co ON co.id = wm.company_id
+     JOIN workshop_sessions ws ON ws.id = wm.workshop_session_id
      WHERE wm.company_id IN (?)`,
     [ids]
   );

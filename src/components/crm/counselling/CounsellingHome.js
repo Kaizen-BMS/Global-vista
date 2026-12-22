@@ -2,7 +2,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Trash2, ChevronDown, ChevronRight } from "lucide-react";
+import { Users, Search, Plus, Loader2, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, Trash2, ChevronDown, ChevronRight, Download } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import CreateGroupModal from "@/components/crm/counselling/CreateGroupModal";
 import IntroductoryWorkshopTab from "@/components/crm/counselling/IntroductoryWorkshopTab";
@@ -85,17 +85,35 @@ function SessionMediaBrowser({ schools }) {
   return (
     <div className="space-y-3">
       {schools.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => setSelectedSchools([])}
-            className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${selectedSchools.length === 0 ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
-            All Schools
-          </button>
-          {schools.map((s) => (
-            <button key={s.id} type="button" onClick={() => toggleSchool(s.id)}
-              className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${selectedSchools.includes(s.id) ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
-              {s.name}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setSelectedSchools([])}
+              className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${selectedSchools.length === 0 ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+              All Schools
             </button>
-          ))}
+            {schools.map((s) => (
+              <button key={s.id} type="button" onClick={() => toggleSchool(s.id)}
+                className={`px-2.5 py-1 rounded-md text-xs cursor-pointer transition ${selectedSchools.includes(s.id) ? "bg-indigo-500 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                {s.name}
+              </button>
+            ))}
+          </div>
+          {/* Respects whatever school-filter tabs are active above — "All
+              Schools" downloads everyone, one or more picked schools
+              downloads just those, so GVE never has to download the full
+              ZIP just to get one school's own media. Folder structure is
+              always School/Day/Session regardless of how many schools are
+              included, so a single-school download still separates each
+              session into its own subfolder. */}
+          <a href={`/api/counselling/media/export${selectedSchools.length ? `?companyIds=${selectedSchools.join(",")}` : ""}`} download
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-medium transition shrink-0">
+            <Download className="h-3.5 w-3.5" />
+            {selectedSchools.length === 1
+              ? `Download ${schools.find((s) => s.id === selectedSchools[0])?.name || "School"} (ZIP, by Day & Session)`
+              : selectedSchools.length > 1
+                ? `Download ${selectedSchools.length} Schools (ZIP, by Day & Session)`
+                : "Download All (ZIP, by School, Day & Session)"}
+          </a>
         </div>
       )}
       <div className="flex items-center gap-2 flex-wrap">
@@ -234,13 +252,7 @@ export default function CounsellingHome({ initialGroups, isOwner = false, homeCo
               <AdminSessionOverview workshopType={mediaWorkshopType} homeCompanyId={homeCompanyId} gveCompanyId={gveCompanyId} />
             </div>
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-foreground font-medium text-sm">Captured Media</p>
-                <a href="/api/counselling/media/export" download
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-medium transition">
-                  Download All (ZIP, by School &amp; Day)
-                </a>
-              </div>
+              <p className="text-foreground font-medium text-sm">Captured Media</p>
               <SessionMediaBrowser schools={schools} />
             </div>
           </div>
