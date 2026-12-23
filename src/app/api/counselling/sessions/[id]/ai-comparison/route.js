@@ -9,6 +9,6 @@ export const POST = withCsrf(withErrorHandling(async (request, ctx) => {
   const session = await getSession();
   if (!(await can(session, "workshops.manage"))) return forbidden();
   const body = await request.json().catch(() => ({}));
-  const result = await generateAiComparison(session, id, session.id, { regenerate: !!body.regenerate });
+  const result = await generateAiComparison(session, id, session.id, { regenerate: !!body.regenerate, formValues: body.formValues || null });
   return ok(result);
 }));

@@ -61,7 +61,7 @@ export default function ProjectOutcomesPanels({ stats, isOwner }) {
   return (
     <div>
       <PrintableSection sectionKey="udaanOutcomes">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4 print:break-inside-avoid">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-4 print:break-inside-avoid">
           <div className="bg-card border border-border rounded-xl p-3">
             <p className="text-muted-foreground text-xs mb-1">Total Students</p>
             <p className="text-foreground font-semibold text-lg">{stats.total}</p>
@@ -77,6 +77,10 @@ export default function ProjectOutcomesPanels({ stats, isOwner }) {
           <div className="bg-card border border-border rounded-xl p-3">
             <p className="text-muted-foreground text-xs mb-1">% Joined (of recorded)</p>
             <p className="text-foreground font-semibold text-lg">{stats.joinedPct === null ? "—" : `${stats.joinedPct}%`}</p>
+          </div>
+          <div className="bg-card border border-border rounded-xl p-3">
+            <p className="text-muted-foreground text-xs mb-1">AI Career Comparisons Generated</p>
+            <p className="text-foreground font-semibold text-lg">{stats.careerComparisonsGenerated ?? 0}</p>
           </div>
         </div>
 

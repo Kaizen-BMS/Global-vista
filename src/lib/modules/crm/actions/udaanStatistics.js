@@ -59,10 +59,22 @@ export async function getProjectUdaanStats(session, filters = {}) {
      FROM leads l ${singleFieldJoin("stream")} ${singleFieldJoin("final_outcome")} WHERE ${whereSql} GROUP BY groupLabel, outcome`,
     params
   );
+  const careerComparisonsGenerated = await getCareerComparisonsGeneratedCount([session.company_id]);
 
   return {
-    total, joined, recorded, joinedPct, byOutcome,
+    total, joined, recorded, joinedPct, byOutcome, careerComparisonsGenerated,
     byGender: summarizeOutcomeRows(genderRows, "groupLabel"),
     byStream: summarizeOutcomeRows(streamRows, "groupLabel"),
   };
+}
+
+/** Reflection of the UDAAN AI Career Research feature on the Project
+ * Outcomes report — how many Individual Counselling sessions have an
+ * actual generated comparison on record, across the given companies. */
+export async function getCareerComparisonsGeneratedCount(companyIds) {
+  const [[{ count }]] = await pool.query(
+    `SELECT COUNT(*) AS count FROM counselling_sessions WHERE company_id IN (?) AND session_type = 'individual' AND ai_comparison_json IS NOT NULL`,
+    [companyIds]
+  );
+  return count;
 }

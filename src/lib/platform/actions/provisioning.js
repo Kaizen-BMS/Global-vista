@@ -489,6 +489,10 @@ export async function provisionCompany(input, operatorId) {
           required: false,
         },
         { key: "previous_year_percentage", label: "Previous Year Percentage", type: "text", options: null, required: false },
+        // Distinct from predicted_grade's own band select — a plain
+        // percentage figure, specifically for the UDAAN AI Career Research
+        // form's "Predicted Class XII marks" field.
+        { key: "predicted_percentage", label: "Predicted Class XII Marks (%)", type: "text", options: null, required: false },
         { key: "career_choice_1", label: "Career Choice 1", type: "text", options: null, required: false },
         { key: "career_choice_2", label: "Career Choice 2", type: "text", options: null, required: false },
         { key: "career_choice_3", label: "Career Choice 3", type: "text", options: null, required: false },

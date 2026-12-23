@@ -15,11 +15,13 @@ import { getAvailablePaymentMethods } from "@/lib/payments/providers";
 import { isModuleEnabledForCompany } from "@/lib/platform/tenant";
 import { listLeadDocumentTypes } from "@/lib/modules/crm/actions/leadDocumentTypes";
 import { listMediaFoldersForLead } from "@/lib/modules/crm/actions/sessionMedia";
+import { getLatestCareerComparisonForLead } from "@/lib/modules/crm/actions/counsellingSessions";
 import { getLeadDetailFieldGroups, getLeadProfileCompletion } from "@/lib/modules/crm/actions/leadFieldLayout";
 import { getLeadPipelineStages } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadDocumentTypesSchema } from "@/lib/db/schemaFlags";
-import { ListChecks, Camera } from "lucide-react";
+import { ListChecks, Camera, Sparkles } from "lucide-react";
 import LeadMediaFolders from "@/components/crm/leads/LeadMediaFolders";
+import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
 import LeadHeader from "@/components/crm/leads/LeadHeader";
 import ActivityComposer from "@/components/crm/leads/ActivityComposer";
 import ActivityTimeline from "@/components/crm/leads/ActivityTimeline";
@@ -96,6 +98,11 @@ export default async function LeadDetailsPage({ params }) {
   const score = computeLeadScore(lead, { notesCount: notes.length, tasksCount: tasks.length, followupsCount: followups.length, stages });
   const tags = (lead.tags || "").split(",").map((t) => t.trim()).filter(Boolean);
   const profileCompletion = session.is_child_company ? await getLeadProfileCompletion(session, lead) : null;
+  // "ye sara data bacche ke profile me save hoga" — the latest generated
+  // UDAAN Career Research comparison, same table component the live
+  // session screen renders, shown here too so it isn't only visible
+  // inside that one session's own screen.
+  const careerComparison = session.is_child_company ? await getLatestCareerComparisonForLead(session, id) : null;
 
   return (
     <div>
@@ -161,6 +168,18 @@ export default async function LeadDetailsPage({ params }) {
             <p className="text-foreground font-medium mb-3 flex items-center gap-2"><Camera className="h-4 w-4 text-muted-foreground" /> Session Photos & Videos</p>
             <LeadMediaFolders leadId={id} folders={mediaFolders} />
           </div>
+
+          {careerComparison && (
+            <div id="career-research" className="bg-card border border-border rounded-2xl p-5 scroll-mt-6">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <p className="text-foreground font-medium flex items-center gap-2"><Sparkles className="h-4 w-4 text-muted-foreground" /> Career Research</p>
+                {careerComparison.shareToken && (
+                  <a href={`/career-comparison/${careerComparison.shareToken}`} target="_blank" rel="noreferrer" className="text-indigo-400 hover:text-indigo-300 text-xs">Shareable link</a>
+                )}
+              </div>
+              <CareerComparisonTable comparison={careerComparison.comparison} generatedAt={careerComparison.generatedAt} />
+            </div>
+          )}
 
           {canViewCalls && (
             <div id="calls" className="bg-card border border-border rounded-2xl p-5 scroll-mt-6">

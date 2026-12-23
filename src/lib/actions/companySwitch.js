@@ -11,7 +11,7 @@ import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
 import { NOT_DELETED } from "@/lib/helpers/db";
 import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
-import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL } from "@/lib/modules/crm/actions/udaanStatistics";
+import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL, getCareerComparisonsGeneratedCount } from "@/lib/modules/crm/actions/udaanStatistics";
 import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
 import { getFileUrl, deleteFile } from "@/lib/services/StorageService";
 
@@ -1211,17 +1211,21 @@ export async function getAggregatedSessionOverview(session, workshopType) {
     );
     return rows;
   }
+  // "individual" sessions have no group — fall back to the student's own
+  // name so the overview row still reads sensibly, matching how GVE
+  // already sees Micro-Group and Introductory sessions here.
   const [rows] = await pool.query(
-    `SELECT s.id, s.company_id AS companyId, co.name AS schoolName, g.display_name AS subjectLabel,
+    `SELECT s.id, s.company_id AS companyId, co.name AS schoolName, COALESCE(g.display_name, l.name) AS subjectLabel,
             s.started_at AS startedAt, s.completed_at AS completedAt,
             TIMESTAMPDIFF(MINUTE, s.started_at, COALESCE(s.completed_at, s.capture_ended_at)) AS durationMinutes,
             (SELECT COUNT(*) FROM counselling_session_attendance a WHERE a.session_id = s.id AND a.attended = 1) AS presentCount,
             (SELECT COUNT(*) FROM counselling_session_attendance a WHERE a.session_id = s.id) AS totalCount
      FROM counselling_sessions s JOIN companies co ON co.id = s.company_id
      LEFT JOIN counselling_groups g ON g.id = s.group_id
-     WHERE s.company_id IN (?) AND s.session_type = 'micro_group'
+     LEFT JOIN leads l ON l.id = s.lead_id
+     WHERE s.company_id IN (?) AND s.session_type = ?
      ORDER BY co.name ASC, s.started_at DESC`,
-    [ids]
+    [ids, workshopType === "individual" ? "individual" : "micro_group"]
   );
   return rows;
 }
@@ -1259,9 +1263,10 @@ export async function getAggregatedProjectUdaanStats(session, filters = {}) {
      FROM leads l LEFT JOIN companies co ON co.id = l.company_id ${singleFieldJoin("final_outcome")} WHERE ${whereSql} GROUP BY l.company_id, co.name, outcome`,
     params
   );
+  const careerComparisonsGenerated = await getCareerComparisonsGeneratedCount(ids);
 
   return {
-    total, joined, recorded, joinedPct, byOutcome,
+    total, joined, recorded, joinedPct, byOutcome, careerComparisonsGenerated,
     byGender: summarizeOutcomeRows(genderRows, "groupLabel"),
     byStream: summarizeOutcomeRows(streamRows, "groupLabel"),
     bySchool: summarizeOutcomeRows(schoolRows, "groupLabel"),

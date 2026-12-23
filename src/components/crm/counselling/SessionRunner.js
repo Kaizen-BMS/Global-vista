@@ -59,40 +59,127 @@ function StepPanel({ stepNumber, title, workshopType, accessType, resourceFileId
   );
 }
 
-function AiComparisonPanel({ sessionId, leadName, initialComparisonJson, initialShareToken }) {
+// Matches the UDAAN — Personalised career research generator mockup
+// exactly: Class (XI/XII), Stream, Subject combination, Previous marks
+// and subject marks, Predicted Class XII marks, then the student's three
+// career choices. Pre-filled from the student's own profile (intakeFields,
+// the same Student Information custom fields the Students table reads),
+// and editing it here saves straight back to those same fields — see
+// saveIndividualIntakeFields (counsellingSessions.js) — so this form,
+// the Students list, and the lead's own profile never disagree.
+function CareerResearchPanel({ sessionId, leadName, intakeFields, initialComparisonJson, initialShareToken }) {
   const [comparison, setComparison] = useState(initialComparisonJson ? JSON.parse(initialComparisonJson) : null);
   const [shareToken, setShareToken] = useState(initialShareToken || null);
   const [generating, setGenerating] = useState(false);
+  // Locked once a comparison exists (nothing left to accidentally change
+  // out from under an already-generated result) — "Edit" re-opens the
+  // fields so Regenerate can actually run with different answers, instead
+  // of silently regenerating the exact same thing again.
+  const [locked, setLocked] = useState(!!initialComparisonJson);
+  const [form, setForm] = useState(() => ({
+    class: intakeFields?.class === "11th" ? "11th" : "12th",
+    stream: intakeFields?.stream || "",
+    subjects: intakeFields?.subjects || "",
+    previousMarks: intakeFields?.previousMarks || "",
+    predictedMarks: intakeFields?.predictedMarks || "",
+    careerChoice1: intakeFields?.careerChoice1 || "",
+    careerChoice2: intakeFields?.careerChoice2 || "",
+    careerChoice3: intakeFields?.careerChoice3 || "",
+  }));
+
+  function setField(key, value) { setForm((f) => ({ ...f, [key]: value })); }
 
   async function generate(regenerate) {
+    if (!form.careerChoice1.trim() || !form.careerChoice2.trim() || !form.careerChoice3.trim()) {
+      toast.error("Fill in all three career choices first.");
+      return;
+    }
     setGenerating(true);
     try {
       const res = await apiFetch(`/api/counselling/sessions/${sessionId}/ai-comparison`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ regenerate }),
+        body: JSON.stringify({ regenerate, formValues: form }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to generate the comparison.");
       setComparison(data.comparison);
       setShareToken(data.shareToken);
+      setLocked(true);
       toast.success("AI Career Comparison ready.");
     } catch (err) { toast.error(err.message); } finally { setGenerating(false); }
   }
 
   return (
     <div className="space-y-3">
-      <div className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2 text-foreground text-sm font-medium"><Sparkles className="h-4 w-4 text-indigo-400" /> AI Career Comparison</span>
-        <div className="flex items-center gap-2">
-          {shareToken && (
-            <a href={`/career-comparison/${shareToken}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
-              <LinkIcon className="h-3 w-3" /> Shareable link
-            </a>
-          )}
+      <div className="bg-card border border-border rounded-xl p-4 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-foreground text-sm font-medium"><Sparkles className="h-4 w-4 text-indigo-400" /> UDAAN – Personalised career research generator</span>
+          <div className="flex items-center gap-3 shrink-0">
+            {shareToken && (
+              <a href={`/career-comparison/${shareToken}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
+                <LinkIcon className="h-3 w-3" /> Shareable link
+              </a>
+            )}
+            {locked && (
+              <button type="button" onClick={() => setLocked(false)} className="text-xs text-muted-foreground hover:text-foreground cursor-pointer">Edit</button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1.5">Class</label>
+            <div className="flex items-center gap-4">
+              {["11th", "12th"].map((v) => (
+                <label key={v} className="flex items-center gap-1.5 text-sm text-foreground cursor-pointer">
+                  <input type="radio" name={`class-${sessionId}`} checked={form.class === v} onChange={() => setField("class", v)} disabled={locked} />
+                  {v === "11th" ? "XI" : "XII"}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1.5">Stream</label>
+            <select value={form.stream} onChange={(e) => setField("stream", e.target.value)} disabled={locked}
+              className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm cursor-pointer disabled:opacity-60">
+              <option value="">Select…</option>
+              {["Medical", "Non-Medical", "Arts", "Commerce"].map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1.5">Subject combination</label>
+            <input value={form.subjects} onChange={(e) => setField("subjects", e.target.value)} disabled={locked} placeholder="Subjects studied"
+              className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm disabled:opacity-60" />
+          </div>
+          <div />
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1.5">Previous marks and subject marks</label>
+            <input value={form.previousMarks} onChange={(e) => setField("previousMarks", e.target.value)} disabled={locked} placeholder="e.g. 72%, Biology 80%"
+              className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm disabled:opacity-60" />
+          </div>
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1.5">Predicted Class XII marks</label>
+            <input value={form.predictedMarks} onChange={(e) => setField("predictedMarks", e.target.value)} disabled={locked} placeholder="e.g. 75%"
+              className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm disabled:opacity-60" />
+          </div>
+        </div>
+
+        <div className="border-t border-border pt-3 space-y-3">
+          <p className="text-foreground text-sm font-medium">Student's three career choices</p>
+          {[1, 2, 3].map((n) => (
+            <div key={n}>
+              <label className="block text-xs text-muted-foreground mb-1.5">Career choice {n}</label>
+              <input value={form[`careerChoice${n}`]} onChange={(e) => setField(`careerChoice${n}`, e.target.value)} disabled={locked} placeholder="Enter career or profession"
+                className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-foreground text-sm disabled:opacity-60" />
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-end">
           <button type="button" onClick={() => generate(!!comparison)} disabled={generating}
-            className="btn-brand flex items-center gap-2 px-3 py-1.5 rounded-lg text-white text-xs font-medium disabled:opacity-60 cursor-pointer">
-            {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : comparison ? <RefreshCw className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-            {generating ? "Researching…" : comparison ? "Regenerate" : "Generate"}
+            className="btn-brand flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium disabled:opacity-60 cursor-pointer">
+            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : comparison ? <RefreshCw className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+            {generating ? "Researching…" : comparison ? "Regenerate" : "Generate Research & Comparison"}
           </button>
         </div>
       </div>
@@ -278,7 +365,7 @@ function SessionSummaryPanel({ attendees, attendance, resourcesUsed, media }) {
   );
 }
 
-export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia, initialResourcesUsed }) {
+export default function SessionRunner({ initialSession, attendees, initialAttendance, initialMedia, initialResourcesUsed, intakeFields }) {
   const [session, setSession] = useState(initialSession);
   useBreadcrumbLabel(session.session_type === "micro_group" ? session.groupName : session.leadName);
   const isMicroGroup = session.session_type === "micro_group";
@@ -463,7 +550,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
       <SessionSummaryPanel attendees={attendees} attendance={attendance} resourcesUsed={resourcesUsed} media={media} />
 
       {session.session_type === "individual" && (
-        <AiComparisonPanel sessionId={session.id} leadName={session.leadName} initialComparisonJson={session.ai_comparison_json} initialShareToken={session.ai_share_token} />
+        <CareerResearchPanel sessionId={session.id} leadName={session.leadName} intakeFields={intakeFields} initialComparisonJson={session.ai_comparison_json} initialShareToken={session.ai_share_token} />
       )}
 
       {(!isMicroGroup || reviewPhase || sessionDone) && (

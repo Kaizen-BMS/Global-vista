@@ -13,6 +13,50 @@ import { INDIVIDUAL_STAGE, MICRO_GROUP_STAGES } from "@/lib/modules/crm/constant
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
 const CAREER_CHOICE_KEYS = ["career_choice_1", "career_choice_2", "career_choice_3"];
 
+// The UDAAN AI Career Research form's own fields (Individual Counselling
+// only) — each maps straight onto an existing Student Information custom
+// field, so editing it here also updates the Students list/table (same
+// field, same id), instead of keeping a second, disconnected copy of this
+// data just for the AI form.
+const INDIVIDUAL_INTAKE_FIELD_KEYS = {
+  class: "class", stream: "stream", subjects: "subjects",
+  previousMarks: "previous_year_percentage", predictedMarks: "predicted_percentage",
+  careerChoice1: "career_choice_1", careerChoice2: "career_choice_2", careerChoice3: "career_choice_3",
+};
+
+/** Pre-fills the AI Career Research form with whatever's already on the
+ * lead's own profile (Students list columns and the generic custom-field
+ * panel both read the SAME values). */
+export async function getIndividualIntakeFields(session, leadId) {
+  const values = await getLeadCustomFieldValues(session, leadId);
+  const byKey = Object.fromEntries(values.map((v) => [v.field_key, v.value]));
+  const out = {};
+  for (const [formKey, fieldKey] of Object.entries(INDIVIDUAL_INTAKE_FIELD_KEYS)) out[formKey] = byKey[fieldKey] || "";
+  return out;
+}
+
+/** Saves the AI Career Research form's fields back onto the lead's own
+ * Student Information custom fields — so a counsellor editing Class/
+ * Stream/Subjects/marks/Career Choices here to run a fresh comparison
+ * keeps the Students table (and every school/GVE view of it) in sync,
+ * the same one-way-of-truth reasoning as saveLeadCareerChoices below. */
+async function saveIndividualIntakeFields(session, leadId, formValues, actorId) {
+  const wantedKeys = Object.values(INDIVIDUAL_INTAKE_FIELD_KEYS);
+  const [fields] = await pool.query(
+    `SELECT id, field_key FROM lead_custom_fields WHERE company_id = ? AND field_key IN (?) AND is_deleted = 0`,
+    [session.company_id, wantedKeys]
+  );
+  const idByKey = Object.fromEntries(fields.map((f) => [f.field_key, f.id]));
+  const values = {};
+  for (const [formKey, fieldKey] of Object.entries(INDIVIDUAL_INTAKE_FIELD_KEYS)) {
+    if (!(formKey in formValues) || !idByKey[fieldKey]) continue;
+    values[idByKey[fieldKey]] = formValues[formKey] ?? "";
+  }
+  if (Object.keys(values).length) {
+    await saveLeadCustomFieldValues(session, leadId, values, actorId, { skipRequiredCheck: true });
+  }
+}
+
 /** A student is only eligible for Individual Counselling once their own
  * pipeline Stage (the same Stage the Students list shows) has actually
  * reached "1 to 1 Counselling" — the stage a student only lands on after
@@ -300,8 +344,15 @@ async function generateAiShareToken() {
  * step3_notes: those are structured, exactly three, and reliably parseable,
  * where step3_notes is the counsellor's freeform record of the in-session
  * discussion and may not name exactly three careers cleanly.
+ *
+ * `formValues` (optional) is the UDAAN Career Research form's own
+ * fields as the counsellor just typed them (Class/Stream/Subjects/marks/
+ * Career Choices) — when given, these are saved back onto the lead's
+ * Student Information custom fields FIRST (so the Students table/profile
+ * stays the single source of truth), and the freshly-saved values are
+ * what gets researched, never a stale pre-edit read.
  */
-export async function generateAiComparison(session, sessionId, actorId, { regenerate = false } = {}) {
+export async function generateAiComparison(session, sessionId, actorId, { regenerate = false, formValues = null } = {}) {
   const [[row]] = await pool.query(
     `SELECT id, lead_id, session_type, ai_comparison_json, ai_share_token FROM counselling_sessions WHERE id = ? AND company_id = ?`,
     [sessionId, session.company_id]
@@ -313,17 +364,20 @@ export async function generateAiComparison(session, sessionId, actorId, { regene
     return { comparison: JSON.parse(row.ai_comparison_json), shareToken: row.ai_share_token };
   }
 
+  if (formValues) await saveIndividualIntakeFields(session, row.lead_id, formValues, actorId);
+
   const values = await getLeadCustomFieldValues(session, row.lead_id);
   const byKey = Object.fromEntries(values.map((v) => [v.field_key, v.value]));
   const careerChoices = [byKey.career_choice_1, byKey.career_choice_2, byKey.career_choice_3].filter(Boolean);
   if (careerChoices.length < 3) {
-    const e = new Error("This student's three career choices aren't set yet — fill in Career Choice 1/2/3 on their profile first.");
+    const e = new Error("This student's three career choices aren't set yet — fill in Career Choice 1/2/3 first.");
     e.status = 400;
     throw e;
   }
 
   const studentContext = {
-    class: byKey.class, stream: byKey.stream, predictedGrade: byKey.predicted_grade,
+    class: byKey.class, stream: byKey.stream, subjects: byKey.subjects,
+    predictedGrade: byKey.predicted_grade, predictedPercentage: byKey.predicted_percentage,
     previousYearPercentage: byKey.previous_year_percentage, district: byKey.district,
     preferredStudyLocation: byKey.preferred_study_location,
   };
@@ -354,4 +408,20 @@ export async function getPublicCareerComparison(token) {
   );
   if (!row || !row.json) { const e = new Error("This link is invalid or has expired."); e.status = 404; throw e; }
   return { comparison: JSON.parse(row.json), generatedAt: row.generatedAt, leadName: row.leadName };
+}
+
+/** Shown on the student's own profile page (Lead Detail) — the most
+ * recent Individual Counselling session that actually has a generated
+ * comparison, so "ye sara data bacche ke profile me save hoga" holds
+ * even outside the live session screen itself. */
+export async function getLatestCareerComparisonForLead(session, leadId) {
+  const [[row]] = await pool.query(
+    `SELECT ai_comparison_json AS json, ai_comparison_generated_at AS generatedAt, ai_share_token AS shareToken
+     FROM counselling_sessions
+     WHERE lead_id = ? AND company_id = ? AND session_type = 'individual' AND ai_comparison_json IS NOT NULL
+     ORDER BY ai_comparison_generated_at DESC LIMIT 1`,
+    [leadId, session.company_id]
+  );
+  if (!row) return null;
+  return { comparison: JSON.parse(row.json), generatedAt: row.generatedAt, shareToken: row.shareToken };
 }
