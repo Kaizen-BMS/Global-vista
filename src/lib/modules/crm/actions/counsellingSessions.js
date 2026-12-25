@@ -8,6 +8,8 @@ import { listResourcesUsed } from "@/lib/modules/crm/actions/resources";
 import { getLeadCustomFieldValues, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
 import { updateLeadStage } from "@/lib/modules/crm/actions/leads";
 import { generateCareerComparison } from "@/lib/ai/careerResearch";
+import { buildCareerComparisonPdf } from "@/lib/ai/careerComparisonPdf";
+import { uploadFile, deleteFile, getFileUrl } from "@/lib/services/StorageService";
 import { INDIVIDUAL_STAGE, MICRO_GROUP_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
 
 const SESSION_TYPES = new Set(["micro_group", "individual"]);
@@ -362,7 +364,9 @@ async function generateAiShareToken() {
  */
 export async function generateAiComparison(session, sessionId, actorId, { regenerate = false, formValues = null } = {}) {
   const [[row]] = await pool.query(
-    `SELECT id, lead_id, session_type, ai_comparison_json, ai_share_token FROM counselling_sessions WHERE id = ? AND company_id = ?`,
+    `SELECT s.id, s.lead_id, s.session_type, s.ai_comparison_json, s.ai_share_token, s.ai_comparison_pdf_key, l.name AS leadName
+     FROM counselling_sessions s JOIN leads l ON l.id = s.lead_id
+     WHERE s.id = ? AND s.company_id = ?`,
     [sessionId, session.company_id]
   );
   if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
@@ -392,10 +396,21 @@ export async function generateAiComparison(session, sessionId, actorId, { regene
 
   const comparison = await generateCareerComparison({ careerChoices, studentContext });
   const shareToken = row.ai_share_token || (await generateAiShareToken());
+  const generatedAt = new Date();
+
+  // Saved onto the student's own profile as a PDF, not just the live
+  // on-screen table — the old file (if any, from a previous Regenerate)
+  // is only deleted once the new one is safely uploaded.
+  const pdfBuffer = await buildCareerComparisonPdf({ leadName: row.leadName, comparison, generatedAt });
+  const { key: pdfKey } = await uploadFile({
+    companyId: session.company_id, category: "career-research", buffer: pdfBuffer,
+    fileName: `Career Research - ${row.leadName}.pdf`, mimeType: "application/pdf", maxSizeBytes: 5 * 1024 * 1024,
+  });
+  if (row.ai_comparison_pdf_key) deleteFile(row.ai_comparison_pdf_key).catch((err) => console.error("Old career-research PDF delete failed:", err.message));
 
   await pool.query(
-    `UPDATE counselling_sessions SET ai_comparison_json = ?, ai_comparison_generated_at = CURRENT_TIMESTAMP, ai_share_token = ? WHERE id = ? AND company_id = ?`,
-    [JSON.stringify(comparison), shareToken, sessionId, session.company_id]
+    `UPDATE counselling_sessions SET ai_comparison_json = ?, ai_comparison_generated_at = ?, ai_share_token = ?, ai_comparison_pdf_key = ? WHERE id = ? AND company_id = ?`,
+    [JSON.stringify(comparison), generatedAt, shareToken, pdfKey, sessionId, session.company_id]
   );
   await logActivity({
     userId: actorId, module: "counselling", action: "ai_comparison_generate", entityType: "counselling_session",
@@ -403,6 +418,18 @@ export async function generateAiComparison(session, sessionId, actorId, { regene
     description: regenerate ? "Regenerated the AI career comparison" : "Generated the AI career comparison",
   });
   return { comparison, shareToken };
+}
+
+/** Signed, short-lived download for the PDF generated alongside the AI
+ * comparison — same StorageService pattern as lead documents. */
+export async function getCareerComparisonPdfUrl(session, sessionId) {
+  const [[row]] = await pool.query(
+    `SELECT s.ai_comparison_pdf_key AS pdfKey, l.name AS leadName FROM counselling_sessions s JOIN leads l ON l.id = s.lead_id
+     WHERE s.id = ? AND s.company_id = ?`,
+    [sessionId, session.company_id]
+  );
+  if (!row?.pdfKey) { const e = new Error("No PDF has been generated for this session yet."); e.status = 404; throw e; }
+  return { url: await getFileUrl(row.pdfKey), fileName: `Career Research - ${row.leadName}.pdf` };
 }
 
 /** Public, token-only lookup for the printable/shareable comparison —
@@ -424,12 +451,12 @@ export async function getPublicCareerComparison(token) {
  * even outside the live session screen itself. */
 export async function getLatestCareerComparisonForLead(session, leadId) {
   const [[row]] = await pool.query(
-    `SELECT ai_comparison_json AS json, ai_comparison_generated_at AS generatedAt, ai_share_token AS shareToken
+    `SELECT id AS sessionId, ai_comparison_json AS json, ai_comparison_generated_at AS generatedAt, ai_share_token AS shareToken, ai_comparison_pdf_key AS pdfKey
      FROM counselling_sessions
      WHERE lead_id = ? AND company_id = ? AND session_type = 'individual' AND ai_comparison_json IS NOT NULL
      ORDER BY ai_comparison_generated_at DESC LIMIT 1`,
     [leadId, session.company_id]
   );
   if (!row) return null;
-  return { comparison: JSON.parse(row.json), generatedAt: row.generatedAt, shareToken: row.shareToken };
+  return { sessionId: row.sessionId, comparison: JSON.parse(row.json), generatedAt: row.generatedAt, shareToken: row.shareToken, hasPdf: !!row.pdfKey };
 }

@@ -22,6 +22,7 @@ import { hasLeadDocumentTypesSchema } from "@/lib/db/schemaFlags";
 import { ListChecks, Camera, Sparkles } from "lucide-react";
 import LeadMediaFolders from "@/components/crm/leads/LeadMediaFolders";
 import CareerComparisonTable from "@/components/crm/counselling/CareerComparisonTable";
+import CareerComparisonPdfButton from "@/components/crm/counselling/CareerComparisonPdfButton";
 import LeadHeader from "@/components/crm/leads/LeadHeader";
 import ActivityComposer from "@/components/crm/leads/ActivityComposer";
 import ActivityTimeline from "@/components/crm/leads/ActivityTimeline";
@@ -173,9 +174,12 @@ export default async function LeadDetailsPage({ params }) {
             <div id="career-research" className="bg-card border border-border rounded-2xl p-5 scroll-mt-6">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <p className="text-foreground font-medium flex items-center gap-2"><Sparkles className="h-4 w-4 text-muted-foreground" /> Career Research</p>
-                {careerComparison.shareToken && (
-                  <a href={`/career-comparison/${careerComparison.shareToken}`} target="_blank" rel="noreferrer" className="text-indigo-400 hover:text-indigo-300 text-xs">Shareable link</a>
-                )}
+                <div className="flex items-center gap-3 shrink-0">
+                  {careerComparison.shareToken && (
+                    <a href={`/career-comparison/${careerComparison.shareToken}`} target="_blank" rel="noreferrer" className="text-indigo-400 hover:text-indigo-300 text-xs">Shareable link</a>
+                  )}
+                  {careerComparison.hasPdf && <CareerComparisonPdfButton sessionId={careerComparison.sessionId} />}
+                </div>
               </div>
               <CareerComparisonTable comparison={careerComparison.comparison} generatedAt={careerComparison.generatedAt} />
             </div>

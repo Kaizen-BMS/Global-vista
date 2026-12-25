@@ -1,5 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // pdfkit reads its .afm font files off disk via its own __dirname at
+  // runtime — webpack bundling it breaks that (readFileSync gets handed a
+  // URL object instead of a path). Keep it a native Node require instead.
+  serverExternalPackages: ["pdfkit"],
   async headers() {
     return [
       {

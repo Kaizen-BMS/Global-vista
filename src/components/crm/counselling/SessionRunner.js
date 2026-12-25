@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock, Trash2, FileCheck2 } from "lucide-react";
+import { Loader2, CheckCircle2, Sparkles, Image as ImageIcon, Video as VideoIcon, Link as LinkIcon, RefreshCw, Play, Pause, UserCheck, UserX, ArrowRightCircle, Clock, Trash2, FileCheck2, Download } from "lucide-react";
 import { apiFetch } from "@/components/shared/apiClient";
 import { useBreadcrumbLabel } from "@/lib/helpers/breadcrumbLabel";
 import SessionCapture from "@/components/crm/counselling/SessionCapture";
@@ -87,7 +87,19 @@ function CareerResearchPanel({ sessionId, leadName, intakeFields, initialCompari
     careerChoice3: intakeFields?.careerChoice3 || "",
   }));
 
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
   function setField(key, value) { setForm((f) => ({ ...f, [key]: value })); }
+
+  async function downloadPdf() {
+    setDownloadingPdf(true);
+    try {
+      const res = await apiFetch(`/api/counselling/sessions/${sessionId}/ai-comparison/pdf`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to open the PDF.");
+      window.open(data.url, "_blank", "noopener,noreferrer");
+    } catch (err) { toast.error(err.message); } finally { setDownloadingPdf(false); }
+  }
 
   async function generate(regenerate) {
     if (!form.careerChoice1.trim() || !form.careerChoice2.trim() || !form.careerChoice3.trim()) {
@@ -119,6 +131,12 @@ function CareerResearchPanel({ sessionId, leadName, intakeFields, initialCompari
               <a href={`/career-comparison/${shareToken}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs">
                 <LinkIcon className="h-3 w-3" /> Shareable link
               </a>
+            )}
+            {comparison && (
+              <button type="button" onClick={downloadPdf} disabled={downloadingPdf}
+                className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 text-xs cursor-pointer disabled:opacity-60">
+                {downloadingPdf ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />} Download PDF
+              </button>
             )}
             {locked && (
               <button type="button" onClick={() => setLocked(false)} className="text-xs text-muted-foreground hover:text-foreground cursor-pointer">Edit</button>
