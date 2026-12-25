@@ -124,8 +124,16 @@ export async function startSession(session, { sessionType, groupId, leadId, loca
 }
 
 export async function setSessionAttendance(session, sessionId, leadId, attended, actorId) {
-  const [[row]] = await pool.query(`SELECT id FROM counselling_sessions WHERE id = ? AND company_id = ?`, [sessionId, session.company_id]);
-  if (!row) { const e = new Error("Session not found."); e.status = 404; throw e; }
+  // Must stay gated on the session still being "in_progress" — a
+  // completed session's attendance can no longer be flipped, because
+  // completeSession's own "everyone present has been moved to the next
+  // stage" check only ever runs once, at completion time. An attendance
+  // edit afterwards used to be accepted silently, letting a student show
+  // as "present" forever without ever actually being advanced (this is
+  // exactly what happened to Priya Anand / lead 71 in session 145 on
+  // 2026-12-23 — marked absent right before completing, then flipped
+  // back to present 9s after, with nothing left to re-run the check).
+  await assertOwnActiveSession(session, sessionId);
   await pool.query(
     `INSERT INTO counselling_session_attendance (session_id, lead_id, attended) VALUES (?,?,?)
      ON DUPLICATE KEY UPDATE attended = VALUES(attended)`,

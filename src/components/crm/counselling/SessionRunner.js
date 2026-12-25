@@ -196,7 +196,7 @@ function formatDuration(totalSeconds) {
   return h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
 }
 
-function AttendancePanel({ sessionId, attendees, initialAttendance, onAttendanceChange }) {
+function AttendancePanel({ sessionId, attendees, initialAttendance, onAttendanceChange, disabled }) {
   const [attendance, setAttendance] = useState(() => {
     const map = {};
     for (const a of attendees) map[a.id] = true;
@@ -228,8 +228,8 @@ function AttendancePanel({ sessionId, attendees, initialAttendance, onAttendance
       {attendees.map((a) => (
         <div key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
           <span className="text-foreground">{a.name}</span>
-          <button type="button" onClick={() => toggleAttendance(a.id)} disabled={busyLeadId === a.id}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+          <button type="button" onClick={() => toggleAttendance(a.id)} disabled={disabled || busyLeadId === a.id}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${attendance[a.id] ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
             {busyLeadId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : attendance[a.id] ? <UserCheck className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
             {attendance[a.id] ? "Present" : "Absent"}
           </button>
@@ -515,7 +515,7 @@ export default function SessionRunner({ initialSession, attendees, initialAttend
 
       <div>
         <p className="text-foreground font-medium text-sm mb-2">Attendance</p>
-        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} onAttendanceChange={setAttendance} />
+        <AttendancePanel sessionId={session.id} attendees={attendees} initialAttendance={initialAttendance} onAttendanceChange={setAttendance} disabled={sessionDone} />
       </div>
 
       <ResourceSelectionPanel sessionId={session.id} workshopType={session.session_type} resourcesUsed={resourcesUsed} onUsed={setResourcesUsed}
