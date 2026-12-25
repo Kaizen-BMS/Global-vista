@@ -12,7 +12,7 @@ import { NOT_DELETED } from "@/lib/helpers/db";
 import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
 import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL, getCareerComparisonsGeneratedCount } from "@/lib/modules/crm/actions/udaanStatistics";
-import { resolveDateFilter } from "@/lib/modules/crm/actions/periodicReports";
+import { resolveDateFilter, getCounsellingProgressSummary } from "@/lib/modules/crm/actions/periodicReports";
 import { getFileUrl, deleteFile } from "@/lib/services/StorageService";
 
 // The permanent super-admin account can always switch (unchanged default);
@@ -1504,7 +1504,7 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
     [[{ milestonesCompleted }]],
     [[{ academicDataUpdates }]],
     [counsellors],
-    academicProfiling, counsellorAllocation, milestoneProgress,
+    academicProfiling, counsellorAllocation, milestoneProgress, counsellingProgress,
   ] = await Promise.all([
     pool.query(`SELECT COUNT(*) AS newStudents FROM leads x WHERE x.company_id IN (?) AND x.${NOT_DELETED} AND YEAR(x.created_at) = ? AND MONTH(x.created_at) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
     pool.query(`SELECT COUNT(*) AS sessionsCompleted FROM lead_followups x WHERE x.company_id IN (?) AND x.status = 'Completed' AND YEAR(COALESCE(x.completed_at, x.scheduled_at)) = ? AND MONTH(COALESCE(x.completed_at, x.scheduled_at)) = ? ${scopeSql}`, [ids, y, m, ...scopeParam]),
@@ -1539,6 +1539,7 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
     getAggregatedAcademicProfiling(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedCounsellorAllocation(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedProjectMilestoneProgress(session),
+    getCounsellingProgressSummary(schoolIds?.length ? schoolIds : ids, { year: y, month: m }),
   ]);
 
   const schoolIdStrs = schoolIds?.length ? schoolIds.map(String) : null;
@@ -1558,5 +1559,6 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
       unallocated: counsellorAllocation.unallocated,
       milestoneCompletionPct: milestoneTotals.total ? Math.round((milestoneTotals.completed / milestoneTotals.total) * 1000) / 10 : 0,
     },
+    counsellingProgress,
   };
 }

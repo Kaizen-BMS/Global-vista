@@ -4,6 +4,90 @@ import { NOT_DELETED } from "@/lib/helpers/db";
 import { getMissingAcademicDataAlert, getFollowupAlertsByCounsellor, getIncompleteCareerPlansAlert } from "@/lib/modules/crm/actions/insightsAlerts";
 import { getAcademicProfiling, getCounsellorAllocation, NON_COUNSELLOR_ROLE_SLUGS } from "@/lib/modules/crm/actions/schoolAnalytics";
 import { getProjectMilestoneSummary } from "@/lib/modules/crm/actions/projectMilestones";
+import { JOINED_LABEL, NOT_RECORDED_LABEL } from "@/lib/modules/crm/actions/udaanStatistics";
+import { COUNSELLING_STAGES } from "@/lib/modules/crm/constants/counsellingStages";
+
+const NOT_STARTED_LABEL = "Not Started";
+
+/**
+ * Project UDAAN's own government-facing numbers — the stage-by-stage
+ * pipeline (Introductory → Micro Group Workshop → Group Workshop 2 →
+ * 1 to 1 Counselling), how many of each TYPE of session actually ran
+ * this month (Introductory Workshop sessions are counted separately,
+ * in `workshops` above — this covers the two counselling_sessions
+ * types), career-choice intake completion, AI Career Research usage,
+ * and final outcomes — folded into both the Daily/Monthly reports
+ * instead of a separate page, since this is what actually goes into a
+ * Punjab Govt status report for this project. `companyIds` lets the
+ * aggregated (GVE) counterpart reuse this with an IN (?) list; a single
+ * school passes its own one-company array.
+ */
+export async function getCounsellingProgressSummary(companyIds, { year, month } = {}) {
+  const [
+    [stageRows],
+    [[sessionCounts]],
+    [[{ careerChoicesCaptured }]],
+    [[{ aiComparisonsGenerated }]],
+    [outcomeRows],
+  ] = await Promise.all([
+    pool.query(
+      `SELECT COALESCE(l.stage, '${NOT_STARTED_LABEL}') AS stage, COUNT(*) AS count
+       FROM leads l WHERE l.company_id IN (?) AND l.${NOT_DELETED} GROUP BY COALESCE(l.stage, '${NOT_STARTED_LABEL}')`,
+      [companyIds]
+    ),
+    pool.query(
+      `SELECT
+         COALESCE(SUM(s.session_type = 'micro_group' AND g.stage_name = 'Micro Group Workshop'), 0) AS microGroupCompleted,
+         COALESCE(SUM(s.session_type = 'micro_group' AND g.stage_name = 'Group Workshop 2'), 0) AS groupWorkshop2Completed,
+         COALESCE(SUM(s.session_type = 'individual'), 0) AS individualCompleted
+       FROM counselling_sessions s LEFT JOIN counselling_groups g ON g.id = s.group_id
+       WHERE s.company_id IN (?) AND s.status = 'completed' AND YEAR(s.completed_at) = ? AND MONTH(s.completed_at) = ?`,
+      [companyIds, year, month]
+    ),
+    pool.query(
+      `SELECT COUNT(*) AS careerChoicesCaptured FROM (
+         SELECT v.lead_id FROM lead_custom_field_values v JOIN lead_custom_fields f ON f.id = v.custom_field_id
+         WHERE f.company_id IN (?) AND f.field_key IN ('career_choice_1', 'career_choice_2', 'career_choice_3') AND v.value <> ''
+         GROUP BY v.lead_id HAVING COUNT(DISTINCT f.field_key) = 3
+       ) x`,
+      [companyIds]
+    ),
+    pool.query(
+      `SELECT COUNT(*) AS aiComparisonsGenerated FROM counselling_sessions
+       WHERE company_id IN (?) AND session_type = 'individual' AND ai_comparison_json IS NOT NULL
+         AND YEAR(ai_comparison_generated_at) = ? AND MONTH(ai_comparison_generated_at) = ?`,
+      [companyIds, year, month]
+    ),
+    pool.query(
+      `SELECT COALESCE(cfv.value, '${NOT_RECORDED_LABEL}') AS outcome, COUNT(*) AS count
+       FROM leads l LEFT JOIN lead_custom_field_values cfv ON cfv.lead_id = l.id
+         AND cfv.custom_field_id IN (SELECT id FROM lead_custom_fields WHERE company_id IN (?) AND field_key = 'final_outcome' AND is_deleted = 0)
+       WHERE l.company_id IN (?) AND l.${NOT_DELETED} GROUP BY outcome`,
+      [companyIds, companyIds]
+    ),
+  ]);
+
+  const stageByName = Object.fromEntries(stageRows.map((r) => [r.stage, r.count]));
+  const stageDistribution = [...COUNSELLING_STAGES, NOT_STARTED_LABEL].map((stage) => ({ stage, count: stageByName[stage] || 0 }));
+  const totalStudents = stageDistribution.reduce((s, r) => s + r.count, 0);
+
+  const joined = outcomeRows.find((r) => r.outcome === JOINED_LABEL)?.count || 0;
+  const notRecorded = outcomeRows.find((r) => r.outcome === NOT_RECORDED_LABEL)?.count || 0;
+  const recorded = totalStudents - notRecorded;
+
+  return {
+    totalStudents,
+    stageDistribution,
+    sessionsThisMonth: {
+      microGroupWorkshop: Number(sessionCounts.microGroupCompleted),
+      groupWorkshop2: Number(sessionCounts.groupWorkshop2Completed),
+      individualCounselling: Number(sessionCounts.individualCompleted),
+    },
+    careerChoicesCaptured,
+    aiComparisonsGenerated,
+    outcomes: { total: totalStudents, recorded, joined, joinedPct: recorded > 0 ? Math.round((joined / recorded) * 1000) / 10 : null },
+  };
+}
 
 /**
  * Single-company ("Principal") side of the Daily Summary / Monthly MSR
@@ -94,7 +178,7 @@ export async function getMonthlyMsrReport(session, { year, month } = {}) {
     [[{ milestonesCompleted }]],
     [[{ academicDataUpdates }]],
     [counsellors],
-    academicProfiling, counsellorAllocation, milestoneSummary,
+    academicProfiling, counsellorAllocation, milestoneSummary, counsellingProgress,
   ] = await Promise.all([
     pool.query(`SELECT COUNT(*) AS newStudents FROM leads l WHERE l.company_id = ? AND l.${NOT_DELETED} AND YEAR(l.created_at) = ? AND MONTH(l.created_at) = ?`, base),
     pool.query(`SELECT COUNT(*) AS sessionsCompleted FROM lead_followups f WHERE f.company_id = ? AND f.status = 'Completed' AND YEAR(COALESCE(f.completed_at, f.scheduled_at)) = ? AND MONTH(COALESCE(f.completed_at, f.scheduled_at)) = ?`, base),
@@ -127,6 +211,7 @@ export async function getMonthlyMsrReport(session, { year, month } = {}) {
     getAcademicProfiling(session),
     getCounsellorAllocation(session),
     getProjectMilestoneSummary(session),
+    getCounsellingProgressSummary([session.company_id], { year: y, month: m }),
   ]);
 
   return {
@@ -142,5 +227,6 @@ export async function getMonthlyMsrReport(session, { year, month } = {}) {
       unallocated: counsellorAllocation.unallocated,
       milestoneCompletionPct: milestoneSummary.completionPct,
     },
+    counsellingProgress,
   };
 }
