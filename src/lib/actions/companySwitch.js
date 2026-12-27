@@ -1323,8 +1323,11 @@ export async function getAggregatedProjectImpactSummary(session, filters = {}) {
   };
 }
 
+// These three alerts are all Project-UDAAN-student-specific — scoped to
+// schools only (never GVE's own direct leads/staff), same reasoning as
+// aggregatedSchoolCompanyIds above.
 export async function getAggregatedMissingAcademicDataAlert(session) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const [rows] = await pool.query(
     `SELECT l.company_id AS companyId, co.name AS schoolName, COUNT(*) AS count
      FROM leads l LEFT JOIN companies co ON co.id = l.company_id
@@ -1340,8 +1343,30 @@ export async function getAggregatedMissingAcademicDataAlert(session) {
   return { bySchool: rows, count: rows.reduce((sum, r) => sum + r.count, 0) };
 }
 
+/** Same scope/condition as getAggregatedMissingAcademicDataAlert, but the
+ * actual students, each tagged with its school for the drill-down modal. */
+export async function getAggregatedMissingAcademicDataLeads(session, { schoolIds } = {}) {
+  const ids = schoolIds?.length ? schoolIds : await aggregatedSchoolCompanyIds(session);
+  const [rows] = await pool.query(
+    `SELECT l.id, l.name, l.phone, l.company_id AS companyId, co.name AS schoolName,
+       (cfv_predicted_grade.value IS NULL OR cfv_predicted_grade.value = '') AS missingPredictedGrade,
+       (cfv_previous_year_percentage.value IS NULL OR cfv_previous_year_percentage.value = '') AS missingPreviousPct,
+       EXISTS (SELECT 1 FROM lead_subject_grades lsg WHERE lsg.lead_id = l.id AND lsg.is_active = 1 AND (lsg.predicted_grade IS NULL OR lsg.predicted_grade = '')) AS missingSubjectGrade
+     FROM leads l LEFT JOIN companies co ON co.id = l.company_id
+     ${singleFieldJoin("predicted_grade")} ${singleFieldJoin("previous_year_percentage")}
+     WHERE l.company_id IN (?) AND l.${NOT_DELETED} AND (
+       cfv_predicted_grade.value IS NULL OR cfv_predicted_grade.value = '' OR
+       cfv_previous_year_percentage.value IS NULL OR cfv_previous_year_percentage.value = '' OR
+       EXISTS (SELECT 1 FROM lead_subject_grades lsg WHERE lsg.lead_id = l.id AND lsg.is_active = 1 AND (lsg.predicted_grade IS NULL OR lsg.predicted_grade = ''))
+     )
+     ORDER BY co.name ASC, l.name ASC`,
+    [ids]
+  );
+  return rows;
+}
+
 export async function getAggregatedFollowupAlertsByCounsellor(session) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const [counsellors] = await pool.query(
     `SELECT u.id, u.name, u.company_id AS companyId, co.name AS schoolName,
        COALESCE(SUM(f.status='Scheduled'), 0) AS pendingCount,
@@ -1360,8 +1385,28 @@ export async function getAggregatedFollowupAlertsByCounsellor(session) {
   return { counsellors, ...totals };
 }
 
+/** Concrete pending/overdue follow-up rows behind
+ * getAggregatedFollowupAlertsByCounsellor's totals, each tagged with its
+ * school and the counsellor who logged it. */
+export async function getAggregatedFollowupAlertLeads(session, { type, schoolIds } = {}) {
+  const ids = schoolIds?.length ? schoolIds : await aggregatedSchoolCompanyIds(session);
+  const overdueOnly = type === "overdue";
+  const [rows] = await pool.query(
+    `SELECT f.id, f.lead_id AS leadId, l.name AS leadName, l.company_id AS companyId, co.name AS schoolName,
+       f.type, f.scheduled_at AS scheduledAt, u.id AS counsellorId, u.name AS counsellorName
+     FROM lead_followups f
+     JOIN leads l ON l.id = f.lead_id
+     LEFT JOIN companies co ON co.id = l.company_id
+     LEFT JOIN users u ON u.id = f.created_by
+     WHERE f.company_id IN (?) AND f.status = 'Scheduled' ${overdueOnly ? "AND f.scheduled_at < NOW()" : ""}
+     ORDER BY f.scheduled_at ASC`,
+    [ids]
+  );
+  return rows;
+}
+
 export async function getAggregatedIncompleteCareerPlansAlert(session) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const [rows] = await pool.query(
     `SELECT l.company_id AS companyId, co.name AS schoolName, COUNT(*) AS count
      FROM leads l LEFT JOIN companies co ON co.id = l.company_id
@@ -1375,6 +1420,28 @@ export async function getAggregatedIncompleteCareerPlansAlert(session) {
     [ids]
   );
   return { bySchool: rows, count: rows.reduce((sum, r) => sum + r.count, 0) };
+}
+
+/** Same scope/condition as getAggregatedIncompleteCareerPlansAlert, but the
+ * actual students, each tagged with its school for the drill-down modal. */
+export async function getAggregatedIncompleteCareerPlansLeads(session, { schoolIds } = {}) {
+  const ids = schoolIds?.length ? schoolIds : await aggregatedSchoolCompanyIds(session);
+  const [rows] = await pool.query(
+    `SELECT l.id, l.name, l.phone, l.company_id AS companyId, co.name AS schoolName,
+       (cfv_predicted_grade.value IS NULL OR cfv_predicted_grade.value = '') AS missingPredictedGrade,
+       (cfv_stream.value IS NULL OR cfv_stream.value = '') AS missingStream,
+       NOT EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id) AS neverAttendedWorkshop
+     FROM leads l LEFT JOIN companies co ON co.id = l.company_id
+     ${singleFieldJoin("predicted_grade")} ${singleFieldJoin("stream")}
+     WHERE l.company_id IN (?) AND l.${NOT_DELETED} AND (
+       cfv_predicted_grade.value IS NULL OR cfv_predicted_grade.value = '' OR
+       cfv_stream.value IS NULL OR cfv_stream.value = '' OR
+       NOT EXISTS (SELECT 1 FROM workshop_attendance wa WHERE wa.lead_id = l.id)
+     )
+     ORDER BY co.name ASC, l.name ASC`,
+    [ids]
+  );
+  return rows;
 }
 
 // ---------------------------------------------------------------------
