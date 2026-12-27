@@ -98,22 +98,36 @@ function SessionMediaBrowser({ schools }) {
               </button>
             ))}
           </div>
-          {/* Respects whatever school-filter tabs are active above — "All
-              Schools" downloads everyone, one or more picked schools
-              downloads just those, so GVE never has to download the full
-              ZIP just to get one school's own media. Folder structure is
-              always School/Day/Session regardless of how many schools are
-              included, so a single-school download still separates each
-              session into its own subfolder. */}
-          <a href={`/api/counselling/media/export${selectedSchools.length ? `?companyIds=${selectedSchools.join(",")}` : ""}`} download
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-medium transition shrink-0">
-            <Download className="h-3.5 w-3.5" />
-            {selectedSchools.length === 1
-              ? `Download ${schools.find((s) => s.id === selectedSchools[0])?.name || "School"} (ZIP, by Day & Session)`
-              : selectedSchools.length > 1
-                ? `Download ${selectedSchools.length} Schools (ZIP, by Day & Session)`
-                : "Download All (ZIP, by School, Day & Session)"}
-          </a>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Respects whatever school-filter tabs are active above — "All
+                Schools" downloads everyone, one or more picked schools
+                downloads just those, so GVE never has to download the full
+                ZIP just to get one school's own media. Folder structure is
+                always School/Day/Session regardless of how many schools are
+                included, so a single-school download still separates each
+                session into its own subfolder. */}
+            <a href={`/api/counselling/media/export${selectedSchools.length ? `?companyIds=${selectedSchools.join(",")}` : ""}`} download
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-medium transition shrink-0">
+              <Download className="h-3.5 w-3.5" />
+              {selectedSchools.length === 1
+                ? `Download ${schools.find((s) => s.id === selectedSchools[0])?.name || "School"} (ZIP, by Day & Session)`
+                : selectedSchools.length > 1
+                  ? `Download ${selectedSchools.length} Schools (ZIP, by Day & Session)`
+                  : "Download All (ZIP, by School, Day & Session)"}
+            </a>
+            {/* Career Choices report — always reflects live data (never a
+                stale snapshot), same selectedSchools filter as the media
+                ZIP above so it's per-school or all-together alike. */}
+            <a href={`/api/counselling/career-choices/export${selectedSchools.length ? `?companyIds=${selectedSchools.join(",")}` : ""}`} download
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-medium transition shrink-0">
+              <Download className="h-3.5 w-3.5" />
+              {selectedSchools.length === 1
+                ? `Career Choices (Excel)`
+                : selectedSchools.length > 1
+                  ? `Career Choices — ${selectedSchools.length} Schools (Excel)`
+                  : "Career Choices — All Schools (Excel)"}
+            </a>
+          </div>
         </div>
       )}
       <div className="flex items-center gap-2 flex-wrap">

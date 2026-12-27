@@ -1194,6 +1194,38 @@ export async function listAllSessionMediaForExport(session, { companyIds = null 
 }
 
 /**
+ * Project UDAAN "Career Choices" report — every school student's intake
+ * career_choice_1/2/3 + preferred_study_location (Phase 0 custom fields),
+ * for the Excel download next to Session Media on GVE's Counselling page.
+ * Schools only (see aggregatedSchoolCompanyIds) — GVE's own direct leads
+ * never went through this intake.
+ */
+export async function getAggregatedCareerChoicesReport(session, { companyIds = null } = {}) {
+  const allowedIds = await aggregatedSchoolCompanyIds(session);
+  const ids = companyIds?.length ? companyIds.filter((id) => allowedIds.includes(id)) : allowedIds;
+  if (!ids.length) return [];
+
+  const [rows] = await pool.query(
+    `SELECT l.id, co.name AS schoolName, l.name AS studentName,
+            cfv_class.value AS class_, cfv_stream.value AS stream,
+            cfv_career_choice_1.value AS career1, cfv_career_choice_2.value AS career2, cfv_career_choice_3.value AS career3,
+            cfv_preferred_study_location.value AS preferredLocation
+     FROM leads l
+     JOIN companies co ON co.id = l.company_id
+     ${singleFieldJoin("class")}
+     ${singleFieldJoin("stream")}
+     ${singleFieldJoin("career_choice_1")}
+     ${singleFieldJoin("career_choice_2")}
+     ${singleFieldJoin("career_choice_3")}
+     ${singleFieldJoin("preferred_study_location")}
+     WHERE l.company_id IN (?) AND l.${NOT_DELETED}
+     ORDER BY co.name, l.name`,
+    [ids]
+  );
+  return rows;
+}
+
+/**
  * GVE-only delete for the combined Session Media browser above. The media
  * row belongs to a SCHOOL's own company_id, not GVE's (session.company_id
  * here is GVE itself) — deleteSessionMediaCapture/deleteWorkshopMediaItem
