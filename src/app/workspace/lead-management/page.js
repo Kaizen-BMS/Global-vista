@@ -31,6 +31,7 @@ function buildActiveFilterSummary(sp, { sources, services, customFields }) {
   const get = (k) => sp?.[k];
   if (get("priority")) parts.push(`Priority: ${get("priority")}`);
   if (get("country")) parts.push(`Country: ${get("country")}`);
+  if (get("gender")) parts.push(`Gender: ${get("gender")}`);
   if (get("tag")) parts.push(`Tag: ${get("tag")}`);
   if (get("sourceId")) {
     const name = sources.find((s) => String(s.id) === String(get("sourceId")))?.name || get("sourceId");
@@ -76,7 +77,7 @@ export default async function LeadManagementPage({ searchParams }) {
     isAggregated
       ? listAggregatedSchoolLeads(session, {
           schoolId: sp?.school || null, search: sp?.q || sp?.search || null, stage: sp?.stage || null, priority: sp?.priority || null,
-          assignedTo: sp?.assignedTo || null, tag: sp?.tag || null,
+          assignedTo: sp?.assignedTo || null, tag: sp?.tag || null, gender: sp?.gender || null,
           sourceName: sp?.sourceId || null, serviceName: sp?.serviceId || null,
           createdFrom: sp?.createdFrom || null, createdTo: sp?.createdTo || null,
           customFieldFilters,
@@ -86,7 +87,7 @@ export default async function LeadManagementPage({ searchParams }) {
       : listLeads(session, {
           status: sp?.status || null, stage: sp?.stage || null, priority: sp?.priority || null,
           sourceId: sp?.sourceId || null, serviceId: sp?.serviceId || null, search: sp?.search || null,
-          assignedTo: sp?.assignedTo || null, country: sp?.country || null, tag: sp?.tag || null,
+          assignedTo: sp?.assignedTo || null, country: sp?.country || null, gender: sp?.gender || null, tag: sp?.tag || null,
           createdFrom: sp?.createdFrom || null, createdTo: sp?.createdTo || null,
           followupFrom: sp?.followupFrom || null, followupTo: sp?.followupTo || null,
           customFieldFilters,

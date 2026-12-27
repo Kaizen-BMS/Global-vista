@@ -32,6 +32,7 @@ export const GET = withErrorHandling(async (request) => {
         priority: searchParams.get("priority") || null, sourceId: searchParams.get("sourceId") || null,
         serviceId: searchParams.get("serviceId") || null, search: searchParams.get("search") || null,
         assignedTo: searchParams.get("assignedTo") || null, country: searchParams.get("country") || null,
+        gender: searchParams.get("gender") || null,
         tag: searchParams.get("tag") || null,
         createdFrom: searchParams.get("createdFrom") || null, createdTo: searchParams.get("createdTo") || null,
         followupFrom: searchParams.get("followupFrom") || null, followupTo: searchParams.get("followupTo") || null,

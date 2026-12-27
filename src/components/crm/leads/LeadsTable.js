@@ -485,6 +485,22 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
     } catch (err) { toast.error(err.message); } finally { setSavingCellKey(null); }
   }
 
+  // Built-in column counterpart to updateInlineCustomField (Gender, so
+  // far) — same save-as-you-go cell, just hitting the dedicated
+  // builtin-field endpoint instead of the custom-field one.
+  async function updateInlineBuiltinField(id, fieldKey, value) {
+    const cellKey = `${id}:${fieldKey}`;
+    setSavingCellKey(cellKey);
+    try {
+      const res = await apiFetch(`/api/leads/${id}/builtin-field`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fieldKey, value }),
+      });
+      if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || "Failed to update."); }
+      router.refresh();
+    } catch (err) { toast.error(err.message); } finally { setSavingCellKey(null); }
+  }
+
   async function bulkRelease() {
     if (!confirm(`Release ${selected.length} ${selected.length === 1 ? terms.singularLower : terms.pluralLower} back to the unassigned pool?`)) return;
     setBulkBusy(true);
@@ -520,6 +536,35 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
             >
               <option value="">Not set</option>
               {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+            {saving && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />}
+          </span>
+        );
+      },
+    };
+  }
+
+  // Built-in-column counterpart to inlineSelectColumn above (Gender, so
+  // far) — fixed options and the physical `leads` column name directly,
+  // no custom-field row to resolve, bound to updateInlineBuiltinField
+  // instead.
+  function inlineBuiltinSelectColumn(fieldKey, label, options, width = 110) {
+    return {
+      key: fieldKey, label, width, sortable: true,
+      filter: { active: !!searchParams.get(fieldKey), render: selectFilterPopover(fieldKey, label, options.map((o) => ({ value: o, label: o })), `All ${label}`) },
+      render: (l) => {
+        const saving = savingCellKey === `${l.id}:${fieldKey}`;
+        return (
+          <span className="flex items-center gap-1.5">
+            <select
+              value={l[fieldKey] || ""}
+              disabled={saving}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => { e.stopPropagation(); updateInlineBuiltinField(l.id, fieldKey, e.target.value); }}
+              className="w-full px-2 py-1 rounded-md bg-muted border border-border text-foreground text-xs cursor-pointer disabled:opacity-60"
+            >
+              <option value="">Not set</option>
+              {options.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
             {saving && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />}
           </span>
@@ -733,6 +778,7 @@ export default function LeadsTable({ leads, canBulkAssign, canBulkUpdate, canCla
         );
       },
     }] : []),
+    ...(isChildCompany || aggregated ? [inlineBuiltinSelectColumn("gender", "Gender", ["male", "female", "other"], 100)] : []),
     ...((isChildCompany || aggregated) && classField ? [inlineSelectColumn("class", "Class", classField, 110)] : []),
     ...((isChildCompany || aggregated) && streamField ? [inlineSelectColumn("stream", "Stream", streamField, 140)] : []),
     ...((isChildCompany || aggregated) && predictedGradeField ? [inlineSelectColumn("predicted_grade", "Predicted Grade", predictedGradeField, 170)] : []),

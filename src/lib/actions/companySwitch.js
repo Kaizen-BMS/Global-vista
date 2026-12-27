@@ -4,7 +4,7 @@ import { logActivity } from "@/lib/activityLog";
 import { isSuperAdminAccount, can } from "@/lib/helpers/permissions";
 import { canViewAllRecords } from "@/lib/modules/crm/rls";
 import { paginate } from "@/lib/helpers/db";
-import { claimLead, releaseLead, buildInlineCustomFieldSql, resolveSortColumn } from "@/lib/modules/crm/actions/leads";
+import { claimLead, releaseLead, buildInlineCustomFieldSql, resolveSortColumn, updateLead } from "@/lib/modules/crm/actions/leads";
 import { listLeadCustomFields, saveLeadCustomFieldValues } from "@/lib/modules/crm/actions/leadCustomFields";
 import { listLeadPipelineStagesDetailed, renameLeadPipelineStage, addLeadPipelineStageAtStart } from "@/lib/modules/crm/actions/leadPipelineStages";
 import { hasLeadNoteTypeColumn } from "@/lib/db/schemaFlags";
@@ -341,6 +341,18 @@ export async function updateCustomFieldValueAggregated(session, leadId, fieldKey
   await saveLeadCustomFieldValues({ ...session, company_id: lead.company_id }, leadId, { [field.id]: value }, actorId, { skipRequiredCheck: true });
 }
 
+/** Same shape as updateCustomFieldValueAggregated, for a BUILT-IN column
+ * (e.g. Gender) instead of a custom field — no per-school field id to
+ * resolve, just impersonate the lead's own company_id and reuse updateLead
+ * directly. The caller (the API route) is responsible for only ever
+ * passing an allowlisted fieldKey here. */
+export async function updateLeadBuiltinFieldAggregated(session, leadId, fieldKey, value, actorId) {
+  const allowedIds = await aggregatedCompanyIds(session);
+  const [[lead]] = await pool.query(`SELECT company_id FROM leads WHERE id = ? AND is_deleted = 0`, [leadId]);
+  if (!lead || !allowedIds.includes(lead.company_id)) { const e = new Error("Not one of your schools."); e.status = 403; throw e; }
+  await updateLead({ ...session, company_id: lead.company_id }, leadId, { [fieldKey]: value }, actorId);
+}
+
 /** The Settings > Schools counterpart to a school's own Kanban/Stage Tabs
  * pipeline — lets GVE view and rename a SPECIFIC school's stages without
  * switching into it, the same "resolve the target school, impersonate
@@ -630,7 +642,7 @@ export async function getAggregatedLeadsByStage(session) {
  * a second read-only view bolted on top.
  */
 export async function listAggregatedSchoolLeads(session, {
-  schoolId = null, search = null, stage = null, priority = null, assignedTo = null, tag = null,
+  schoolId = null, search = null, stage = null, priority = null, assignedTo = null, tag = null, gender = null,
   sourceName = null, serviceName = null, createdFrom = null, createdTo = null,
   customFieldFilters = null,
   sort = "created_at", dir = "DESC",
@@ -687,6 +699,7 @@ export async function listAggregatedSchoolLeads(session, {
   if (assignedTo === "unassigned") where.push("l.assigned_to IS NULL");
   else if (assignedTo === "me") { where.push("l.assigned_to = ?"); params.push(session.id); }
   if (tag) { where.push("(l.tags = ? OR l.tags LIKE ? OR l.tags LIKE ? OR l.tags LIKE ?)"); params.push(tag, `${tag},%`, `%,${tag}`, `%,${tag},%`); }
+  if (gender) { where.push("l.gender = ?"); params.push(gender); }
   if (createdFrom) { where.push("l.created_at >= ?"); params.push(createdFrom); }
   if (createdTo) { where.push("l.created_at <= ?"); params.push(`${createdTo} 23:59:59`); }
   // Matched by NAME, not lead_sources.id/services.id — each school has its

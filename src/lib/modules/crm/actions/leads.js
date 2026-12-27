@@ -143,7 +143,7 @@ export async function findDuplicateLead(companyId, { name, phone, email }) {
 
 export async function listLeads(session, {
   status = null, stage = null, priority = null, sourceId = null, serviceId = null,
-  assignedTo = null, country = null, search = null, tag = null,
+  assignedTo = null, country = null, gender = null, search = null, tag = null,
   createdFrom = null, createdTo = null, followupFrom = null, followupTo = null,
   customFieldFilters = null,
   sort = "created_at", dir = "DESC",
@@ -160,6 +160,7 @@ export async function listLeads(session, {
   if (serviceId) { where.push("l.service_id = ?"); params.push(serviceId); }
   applyAssignedToFilter(where, params, assignedTo, session);
   if (country) { where.push("l.country = ?"); params.push(country); }
+  if (gender) { where.push("l.gender = ?"); params.push(gender); }
   if (tag) { where.push("(l.tags = ? OR l.tags LIKE ? OR l.tags LIKE ? OR l.tags LIKE ?)"); params.push(tag, `${tag},%`, `%,${tag}`, `%,${tag},%`); }
   if (createdFrom) { where.push("l.created_at >= ?"); params.push(createdFrom); }
   if (createdTo) { where.push("l.created_at <= ?"); params.push(`${createdTo} 23:59:59`); }
@@ -222,7 +223,7 @@ export async function listLeads(session, {
  * exactly, just without sorting/pagination/the joined display columns. */
 export async function listAllLeadIds(session, {
   status = null, stage = null, priority = null, sourceId = null, serviceId = null,
-  assignedTo = null, country = null, search = null, tag = null,
+  assignedTo = null, country = null, gender = null, search = null, tag = null,
   createdFrom = null, createdTo = null, followupFrom = null, followupTo = null,
   customFieldFilters = null,
 } = {}) {
@@ -237,6 +238,7 @@ export async function listAllLeadIds(session, {
   if (serviceId) { where.push("l.service_id = ?"); params.push(serviceId); }
   applyAssignedToFilter(where, params, assignedTo, session);
   if (country) { where.push("l.country = ?"); params.push(country); }
+  if (gender) { where.push("l.gender = ?"); params.push(gender); }
   if (tag) { where.push("(l.tags = ? OR l.tags LIKE ? OR l.tags LIKE ? OR l.tags LIKE ?)"); params.push(tag, `${tag},%`, `%,${tag}`, `%,${tag},%`); }
   if (createdFrom) { where.push("l.created_at >= ?"); params.push(createdFrom); }
   if (createdTo) { where.push("l.created_at <= ?"); params.push(`${createdTo} 23:59:59`); }
