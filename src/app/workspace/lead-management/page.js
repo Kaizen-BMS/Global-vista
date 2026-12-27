@@ -20,6 +20,36 @@ import LeadViewToggle from "@/components/crm/leads/LeadViewToggle";
 import Pagination from "@/components/shared/Pagination";
 import ScrollRestorer from "@/components/crm/leads/ScrollRestorer";
 
+// Only lists column funnel-icon filters with no visible indicator anywhere
+// else on the page — Stage (StageTabs' highlighted tab), Assigned To (its
+// own tab row), and search/school (their own inputs) are already visible,
+// so they're deliberately left out here. This is exactly what made
+// "Students (76)" vs. a selected stage tab showing "(94)" look like an
+// unexplained mismatch.
+function buildActiveFilterSummary(sp, { sources, services, customFields }) {
+  const parts = [];
+  const get = (k) => sp?.[k];
+  if (get("priority")) parts.push(`Priority: ${get("priority")}`);
+  if (get("country")) parts.push(`Country: ${get("country")}`);
+  if (get("tag")) parts.push(`Tag: ${get("tag")}`);
+  if (get("sourceId")) {
+    const name = sources.find((s) => String(s.id) === String(get("sourceId")))?.name || get("sourceId");
+    parts.push(`Source: ${name}`);
+  }
+  if (get("serviceId")) {
+    const name = services.find((s) => String(s.id) === String(get("serviceId")))?.name || get("serviceId");
+    parts.push(`Service: ${name}`);
+  }
+  if (get("createdFrom") || get("createdTo")) parts.push(`Created: ${get("createdFrom") || "…"} – ${get("createdTo") || "…"}`);
+  if (get("followupFrom") || get("followupTo")) parts.push(`Follow-up: ${get("followupFrom") || "…"} – ${get("followupTo") || "…"}`);
+  for (const [key, value] of Object.entries(sp || {})) {
+    if (!key.startsWith("cf_") || !value) continue;
+    const field = customFields.find((f) => f.field_key === key.slice(3));
+    parts.push(`${field?.label || key.slice(3)}: ${value}`);
+  }
+  return parts;
+}
+
 export default async function LeadManagementPage({ searchParams }) {
   const session = await getSession();
   if (!(await can(session, "leads.view"))) return <ForbiddenState />;
@@ -107,12 +137,18 @@ export default async function LeadManagementPage({ searchParams }) {
   // itself needs no further change, just a {id: name, name} shape here.
   const sources = isAggregated ? sourceRows.map((r) => ({ id: r.source, name: r.source })) : sourceRows;
   const services = isAggregated ? serviceRows.map((r) => ({ id: r.service, name: r.service })) : serviceRows;
+  const activeFilterSummary = buildActiveFilterSummary(sp, { sources, services, customFields });
 
   return (
     <div>
       <ScrollRestorer />
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <h1 className="text-xl font-semibold text-foreground">{terms.plural} ({result.total})</h1>
+        <div>
+          <h1 className="text-xl font-semibold text-foreground">{terms.plural} ({result.total})</h1>
+          {activeFilterSummary.length > 0 && (
+            <p className="text-muted-foreground text-xs mt-0.5">Filtered by: {activeFilterSummary.join(" · ")}</p>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <LeadViewToggle active="list" />
           {canImportExport && (
