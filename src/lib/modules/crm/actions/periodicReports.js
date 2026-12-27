@@ -69,7 +69,11 @@ export async function getCounsellingProgressSummary(companyIds, { year, month } 
 
   const stageByName = Object.fromEntries(stageRows.map((r) => [r.stage, r.count]));
   const stageDistribution = [...COUNSELLING_STAGES, NOT_STARTED_LABEL].map((stage) => ({ stage, count: stageByName[stage] || 0 }));
-  const totalStudents = stageDistribution.reduce((s, r) => s + r.count, 0);
+  // Sum the raw rows, not stageDistribution — a lead whose stage isn't one of
+  // the known labels (e.g. a non-counselling pipeline stage) must still count
+  // toward the total, or totalStudents silently disagrees with outcomeRows'
+  // unfiltered total and `recorded` goes negative.
+  const totalStudents = stageRows.reduce((s, r) => s + Number(r.count), 0);
 
   const joined = outcomeRows.find((r) => r.outcome === JOINED_LABEL)?.count || 0;
   const notRecorded = outcomeRows.find((r) => r.outcome === NOT_RECORDED_LABEL)?.count || 0;

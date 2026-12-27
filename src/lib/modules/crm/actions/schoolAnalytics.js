@@ -4,6 +4,7 @@ import { NOT_DELETED } from "@/lib/helpers/db";
 import { bucketStudentsByBand, bandForPercentage, bandRank } from "@/lib/modules/crm/constants/academicBands";
 import { getWorkshopAttendanceSummary } from "@/lib/modules/crm/actions/workshopAttendance";
 import { getProjectMilestoneSummary } from "@/lib/modules/crm/actions/projectMilestones";
+import { toCumulativeStageFunnel } from "@/lib/modules/crm/constants/counsellingStages";
 
 /**
  * Backs the single-company ("Principal") side of the Project UDAAN Insights
@@ -284,8 +285,12 @@ export async function getProjectImpactSummary(session, filters = {}) {
     { invited: 0, studentsAttended: 0, parentsAttended: 0 }
   );
 
+  // Derived from stageFunnel's own rows, not academicProfiling.totalStudents —
+  // guarantees the funnel's total always matches the sum of its own buckets.
+  const stageFunnelTotal = stageFunnel.reduce((s, r) => s + Number(r.count), 0);
+
   return {
-    stageFunnel,
+    stageFunnel: toCumulativeStageFunnel(stageFunnel, stageFunnelTotal),
     totalStudents: academicProfiling.totalStudents,
     gradeTrend: { comparable, improved, declined, same, improvedPct: comparable ? Math.round((improved / comparable) * 1000) / 10 : 0 },
     workshopAttendanceRate: workshopTotals.invited ? Math.round((workshopTotals.studentsAttended / workshopTotals.invited) * 1000) / 10 : 0,

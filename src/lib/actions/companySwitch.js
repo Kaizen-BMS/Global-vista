@@ -13,6 +13,7 @@ import { singleFieldJoin, buildAnalyticsFilterSql, schoolScopeSql, NON_COUNSELLO
 import { bucketStudentsByBand } from "@/lib/modules/crm/constants/academicBands";
 import { summarizeOutcomeRows, JOINED_LABEL, NOT_RECORDED_LABEL, getCareerComparisonsGeneratedCount } from "@/lib/modules/crm/actions/udaanStatistics";
 import { resolveDateFilter, getCounsellingProgressSummary } from "@/lib/modules/crm/actions/periodicReports";
+import { toCumulativeStageFunnel } from "@/lib/modules/crm/constants/counsellingStages";
 import { getFileUrl, deleteFile } from "@/lib/services/StorageService";
 
 // The permanent super-admin account can always switch (unchanged default);
@@ -284,6 +285,27 @@ export async function aggregatedCompanyIds(session) {
   }
   const children = await listChildCompaniesData(session.company_id);
   return [...children.map((c) => c.id), session.company_id];
+}
+
+/** Schools only — never GVE's own company_id. Project UDAAN's counselling
+ * pipeline (Introductory/Micro Group Workshop/Group Workshop 2/1 to 1
+ * Counselling) only exists on a SCHOOL's leads; GVE's own "Direct Leads"
+ * sit on its own generic sales pipeline (e.g. stage "New Lead") and were
+ * never meant to be counted here. Mixing them in via aggregatedCompanyIds
+ * silently inflated "Not Recorded"/total-leads counts without ever
+ * showing up in the Counselling stage buckets those totals are supposed
+ * to sum to — the exact mismatch that produced a negative "Results
+ * Recorded" figure on the Monthly MSR report (997 students by stage vs.
+ * 1001 leads actually scanned for an outcome, a 4-lead gap matching GVE's
+ * own direct leads exactly). Use this for any school-students-only stat. */
+export async function aggregatedSchoolCompanyIds(session) {
+  if (!session.can_create_child_companies) {
+    const e = new Error("Not authorized.");
+    e.status = 403;
+    throw e;
+  }
+  const children = await listChildCompaniesData(session.company_id);
+  return children.map((c) => c.id);
 }
 
 /** Powers the Filters panel's Stream/Class/Predicted Grade/District/etc.
@@ -1274,22 +1296,27 @@ export async function getAggregatedProjectUdaanStats(session, filters = {}) {
 }
 
 export async function getAggregatedProjectImpactSummary(session, filters = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  const schoolIds = await aggregatedSchoolCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
   const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
 
   const [stageFunnel, academicProfiling, workshopSummary, milestoneProgress] = await Promise.all([
-    pool.query(`SELECT l.stage, COUNT(*) AS count FROM leads l WHERE ${whereSql} GROUP BY l.stage`, [ids, ...filterParams]).then(([r]) => r),
+    pool.query(`SELECT l.stage, COUNT(*) AS count FROM leads l WHERE ${whereSql} GROUP BY l.stage`, [schoolIds, ...filterParams]).then(([r]) => r),
     getAggregatedAcademicProfiling(session, filters),
     getAggregatedWorkshopAttendanceSummary(session),
     getAggregatedProjectMilestoneProgress(session),
   ]);
 
   const milestoneTotals = milestoneProgress.schools.reduce((acc, s) => ({ total: acc.total + s.total, completed: acc.completed + s.completed }), { total: 0, completed: 0 });
+  // Derived from stageFunnel's OWN rows, never academicProfiling's total —
+  // that query scopes by aggregatedCompanyIds (includes GVE's own direct
+  // leads), which would silently disagree with a schools-only stageFunnel
+  // and reintroduce the same kind of mismatch described above.
+  const stageFunnelTotal = stageFunnel.reduce((s, r) => s + Number(r.count), 0);
 
   return {
-    stageFunnel,
-    totalStudents: academicProfiling.totalStudents,
+    stageFunnel: toCumulativeStageFunnel(stageFunnel, stageFunnelTotal),
+    totalStudents: stageFunnelTotal,
     workshopAttendanceRate: workshopSummary.overall.invited ? Math.round((workshopSummary.overall.studentsAttended / workshopSummary.overall.invited) * 1000) / 10 : 0,
     parentAttendanceRate: workshopSummary.overall.invited ? Math.round((workshopSummary.overall.parentsAttended / workshopSummary.overall.invited) * 1000) / 10 : 0,
     milestoneCompletionPct: milestoneTotals.total ? Math.round((milestoneTotals.completed / milestoneTotals.total) * 1000) / 10 : 0,
@@ -1490,6 +1517,11 @@ export async function getAggregatedDailySummaryReport(session, { date, schoolIds
 
 export async function getAggregatedMonthlyMsrReport(session, { year, month, schoolIds } = {}) {
   const ids = await aggregatedCompanyIds(session);
+  // Project UDAAN's counselling-stage progress only exists on schools' leads —
+  // GVE's own direct leads (stage "New Lead") must never enter this specific
+  // computation, or stageDistribution's totalStudents silently disagrees with
+  // outcomeRows' total (see aggregatedSchoolCompanyIds for the full story).
+  const schoolsOnlyIds = await aggregatedSchoolCompanyIds(session);
   const now = new Date();
   const y = Number(year) || now.getFullYear();
   const m = Number(month) || now.getMonth() + 1;
@@ -1539,7 +1571,7 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
     getAggregatedAcademicProfiling(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedCounsellorAllocation(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedProjectMilestoneProgress(session),
-    getCounsellingProgressSummary(schoolIds?.length ? schoolIds : ids, { year: y, month: m }),
+    getCounsellingProgressSummary(schoolIds?.length ? schoolIds : schoolsOnlyIds, { year: y, month: m }),
   ]);
 
   const schoolIdStrs = schoolIds?.length ? schoolIds.map(String) : null;
