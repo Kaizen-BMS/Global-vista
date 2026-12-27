@@ -30,16 +30,27 @@ export const GET = withErrorHandling(async (request) => {
     }))
     .sort((a, b) => b["Choices Filled"] - a["Choices Filled"]);
 
+  // Keyed by the career name so each row below stays a one-career summary —
+  // the per-student names ride along as a joined list rather than exploding
+  // into one row per student, which would turn this into the Students sheet.
   const freq = new Map();
   for (const r of rows) {
     for (const c of [r.career1, r.career2, r.career3]) {
       const v = c?.trim();
-      if (v) freq.set(v, (freq.get(v) || 0) + 1);
+      if (!v) continue;
+      if (!freq.has(v)) freq.set(v, { count: 0, students: [] });
+      const entry = freq.get(v);
+      entry.count++;
+      entry.students.push(`${r.studentName} (${r.schoolName})`);
     }
   }
   const summaryRows = [...freq.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([career, count]) => ({ "Career Choice": career, "Number of Students (across Choice 1/2/3)": count }));
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([career, { count, students }]) => ({
+      "Career Choice": career,
+      "Number of Students (across Choice 1/2/3)": count,
+      "Students": students.join(", "),
+    }));
 
   const totalStudents = rows.length;
   const filledAtLeastOne = rows.filter((r) => r.career1 || r.career2 || r.career3).length;

@@ -1,0 +1,13 @@
+
+> global-vista@0.1.0 build
+> next build --webpack
+
+▲ Next.js 16.2.9 (webpack)
+- Environments: .env.local
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 77s
+  Running TypeScript ...
+  Finished TypeScript in 598ms ...
+  Collecting page data using 7 workers ...
+✅ Gmail SMTP Connected
