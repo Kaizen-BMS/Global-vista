@@ -1253,7 +1253,9 @@ export async function getAggregatedSessionOverview(session, workshopType) {
 }
 
 export async function getAggregatedProjectUdaanStats(session, filters = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  // Schools only — GVE's own direct leads were never part of Project UDAAN's
+  // outcome tracking (see aggregatedSchoolCompanyIds for the full story).
+  const ids = await aggregatedSchoolCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
   const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
   const params = [ids, ...filterParams];
