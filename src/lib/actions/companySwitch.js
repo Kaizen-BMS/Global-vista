@@ -838,7 +838,7 @@ export async function listAllAggregatedLeadIds(session, {
 // =====================================================================
 
 export async function getAggregatedStudentDemographics(session, filters = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
   const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
   const params = [ids, ...filterParams];
@@ -855,7 +855,7 @@ export async function getAggregatedStudentDemographics(session, filters = {}) {
 }
 
 export async function getAggregatedAcademicProfiling(session, filters = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
   const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
   const params = [ids, ...filterParams];
@@ -873,7 +873,7 @@ export async function getAggregatedAcademicProfiling(session, filters = {}) {
 }
 
 export async function getAggregatedAcademicPerformanceComparison(session, filters = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
   const whereSql = [`l.company_id IN (?)`, `l.${NOT_DELETED}`, ...filterWhere].join(" AND ");
   const params = [ids, ...filterParams];
@@ -943,7 +943,7 @@ export async function getSchoolComparison(session, filters = {}) {
 }
 
 export async function getAggregatedCounsellorAllocation(session, filters = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const { where: filterWhere, params: filterParams } = buildAnalyticsFilterSql(filters);
   const { sql: scopeSql, params: scopeParams } = schoolScopeSql(filters, "u");
 
@@ -977,7 +977,7 @@ export async function getAggregatedCounsellorAllocation(session, filters = {}) {
 }
 
 export async function getAggregatedCounsellorPerformance(session, { counsellorId, schoolIds } = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const extra = counsellorId ? "AND u.id = ?" : "";
   const { sql: scopeSql, params: scopeParams } = schoolScopeSql({ schoolIds }, "u");
   const params = [ids, ids, NON_COUNSELLOR_ROLE_SLUGS, ...scopeParams];
@@ -1026,7 +1026,7 @@ export async function getAggregatedWorkshopAttendanceSummary(session) {
 }
 
 export async function getAggregatedProjectMilestoneProgress(session) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const [rows] = await pool.query(
     `SELECT pm.company_id AS companyId, co.name AS schoolName, pm.status, COUNT(*) AS count
      FROM project_milestones pm LEFT JOIN companies co ON co.id = pm.company_id
@@ -1056,7 +1056,7 @@ export async function getAggregatedProjectMilestoneProgress(session) {
  * school first (see openPathAcrossCompanies), rather than creating a
  * parallel GVE-side write path. */
 export async function getAggregatedCounsellingGroups(session) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const [rows] = await pool.query(
     `SELECT g.id, g.company_id AS companyId, co.name AS schoolName, g.theme, g.stage_name AS stageName, g.sequence_number, g.display_name, g.created_at,
             (SELECT COUNT(*) FROM counselling_group_members m WHERE m.group_id = g.id) AS memberCount,
@@ -1073,7 +1073,7 @@ export async function getAggregatedCounsellingGroups(session) {
  * once even if, in principle, they ended up in more than one), plus the
  * group count the per-group list below it already shows individually. */
 export async function getAggregatedCounsellingStats(session) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const [[{ totalStudents }]] = await pool.query(
     `SELECT COUNT(DISTINCT m.lead_id) AS totalStudents
      FROM counselling_group_members m JOIN counselling_groups g ON g.id = m.group_id
@@ -1098,7 +1098,7 @@ export async function getAggregatedCounsellingStats(session) {
  * once, not once per student in the room.
  */
 export async function getAggregatedSessionMedia(session, { companyIds = null } = {}) {
-  const allowedIds = await aggregatedCompanyIds(session);
+  const allowedIds = await aggregatedSchoolCompanyIds(session);
   const ids = companyIds?.length ? companyIds.filter((id) => allowedIds.includes(id)) : allowedIds;
   if (!ids.length) return [];
 
@@ -1148,7 +1148,7 @@ export async function getAggregatedSessionMedia(session, { companyIds = null } =
  * archive, not one copy per student in the room.
  */
 export async function listAllSessionMediaForExport(session, { companyIds = null } = {}) {
-  const allowedIds = await aggregatedCompanyIds(session);
+  const allowedIds = await aggregatedSchoolCompanyIds(session);
   const ids = companyIds?.length ? companyIds.filter((id) => allowedIds.includes(id)) : allowedIds;
   if (!ids.length) return [];
 
@@ -1191,7 +1191,7 @@ export async function listAllSessionMediaForExport(session, { companyIds = null 
  * for a workshop capture).
  */
 export async function deleteAggregatedSessionMedia(session, compositeId) {
-  const ids = await aggregatedCompanyIds(session); // throws 403 if this account isn't GVE
+  const ids = await aggregatedSchoolCompanyIds(session); // throws 403 if this account isn't GVE
   const [sessionType, rawId] = String(compositeId).split(":");
   const mediaId = Number(rawId);
   if (!mediaId) { const e = new Error("Invalid media id."); e.status = 400; throw e; }
@@ -1218,7 +1218,7 @@ export async function deleteAggregatedSessionMedia(session, compositeId) {
  * what this view is meant to show at a glance.
  */
 export async function getAggregatedSessionOverview(session, workshopType) {
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   if (workshopType === "introductory") {
     const [rows] = await pool.query(
       `SELECT ws.id, ws.company_id AS companyId, co.name AS schoolName, ws.title AS subjectLabel,
@@ -1474,7 +1474,7 @@ export async function createProjectMilestoneForAllSchools(session, { title, desc
 
 export async function updateProjectMilestoneTemplateForAllSchools(session, templateKey, { title, description, dueDate }, actorId) {
   if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   const trimmedTitle = String(title || "").trim();
   if (!trimmedTitle) { const e = new Error("Title is required."); e.status = 400; throw e; }
   await pool.query(
@@ -1485,7 +1485,7 @@ export async function updateProjectMilestoneTemplateForAllSchools(session, templ
 
 export async function deleteProjectMilestoneTemplateForAllSchools(session, templateKey, actorId) {
   if (!session.can_create_child_companies) { const e = new Error("Not authorized."); e.status = 403; throw e; }
-  const ids = await aggregatedCompanyIds(session);
+  const ids = await aggregatedSchoolCompanyIds(session);
   await pool.query(`UPDATE project_milestones SET is_deleted=1, updated_by=? WHERE template_key=? AND company_id IN (?)`, [actorId, templateKey, ids]);
 }
 
@@ -1517,7 +1517,10 @@ export async function getUniformProjectMilestones(session) {
 // ---------------------------------------------------------------------
 
 export async function getAggregatedDailySummaryReport(session, { date, schoolIds } = {}) {
-  const ids = await aggregatedCompanyIds(session);
+  // Schools only — every metric here (new students, sessions, workshops,
+  // milestones, academic data) is Project UDAAN's own counselling-pipeline
+  // activity, never GVE's own direct-leads sales pipeline.
+  const ids = await aggregatedSchoolCompanyIds(session);
   const { expr, param, isToday } = resolveDateFilter(date);
   const scopeSql = schoolIds?.length ? "AND x.company_id IN (?)" : "";
   const scopeParam = schoolIds?.length ? [schoolIds] : [];
@@ -1585,12 +1588,12 @@ export async function getAggregatedDailySummaryReport(session, { date, schoolIds
 }
 
 export async function getAggregatedMonthlyMsrReport(session, { year, month, schoolIds } = {}) {
-  const ids = await aggregatedCompanyIds(session);
-  // Project UDAAN's counselling-stage progress only exists on schools' leads —
-  // GVE's own direct leads (stage "New Lead") must never enter this specific
-  // computation, or stageDistribution's totalStudents silently disagrees with
-  // outcomeRows' total (see aggregatedSchoolCompanyIds for the full story).
-  const schoolsOnlyIds = await aggregatedSchoolCompanyIds(session);
+  // Schools only — every metric in this report (new students, sessions,
+  // workshops, milestones, academic data, counselling-stage progress) is
+  // Project UDAAN's own counselling-pipeline activity, never GVE's own
+  // direct-leads sales pipeline (see aggregatedSchoolCompanyIds for the
+  // full "Results Recorded: -3" story this was discovered from).
+  const ids = await aggregatedSchoolCompanyIds(session);
   const now = new Date();
   const y = Number(year) || now.getFullYear();
   const m = Number(month) || now.getMonth() + 1;
@@ -1640,7 +1643,7 @@ export async function getAggregatedMonthlyMsrReport(session, { year, month, scho
     getAggregatedAcademicProfiling(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedCounsellorAllocation(session, schoolIds?.length ? { schoolIds } : {}),
     getAggregatedProjectMilestoneProgress(session),
-    getCounsellingProgressSummary(schoolIds?.length ? schoolIds : schoolsOnlyIds, { year: y, month: m }),
+    getCounsellingProgressSummary(schoolIds?.length ? schoolIds : ids, { year: y, month: m }),
   ]);
 
   const schoolIdStrs = schoolIds?.length ? schoolIds.map(String) : null;
