@@ -1209,7 +1209,8 @@ export async function getAggregatedCareerChoicesReport(session, { companyIds = n
     `SELECT l.id, co.name AS schoolName, l.name AS studentName,
             cfv_class.value AS class_, cfv_stream.value AS stream,
             cfv_career_choice_1.value AS career1, cfv_career_choice_2.value AS career2, cfv_career_choice_3.value AS career3,
-            cfv_preferred_study_location.value AS preferredLocation
+            cfv_preferred_study_location.value AS preferredLocation,
+            cfv_predicted_grade.value AS predictedGrade
      FROM leads l
      JOIN companies co ON co.id = l.company_id
      ${singleFieldJoin("class")}
@@ -1218,6 +1219,7 @@ export async function getAggregatedCareerChoicesReport(session, { companyIds = n
      ${singleFieldJoin("career_choice_2")}
      ${singleFieldJoin("career_choice_3")}
      ${singleFieldJoin("preferred_study_location")}
+     ${singleFieldJoin("predicted_grade")}
      WHERE l.company_id IN (?) AND l.${NOT_DELETED}
      ORDER BY co.name, l.name`,
     [ids]
